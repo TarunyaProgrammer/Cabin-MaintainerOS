@@ -293,6 +293,7 @@ body.light-theme .retro-grid-bg {
   );
   background-size: 260% 100%;
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: dia-gold-reveal 4.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
   transform: translateZ(0);
@@ -316,6 +317,7 @@ body.light-theme .retro-grid-bg {
   );
   background-size: 260% 100%;
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: dia-gold-reveal 4.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
   animation-delay: 0.35s;
@@ -353,6 +355,7 @@ body.light-theme .dia-text-reveal {
   );
   background-size: 260% 100%;
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -373,6 +376,7 @@ body.light-theme .dia-text-accent {
   );
   background-size: 260% 100%;
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -2397,6 +2401,7 @@ body.light-theme .dock-tooltip {
   color: #ffffff;
   background: linear-gradient(180deg, #ffffff 0%, #a1a1aa 65%, #3f3f46 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   margin-left: -0.04em;
   pointer-events: none;
