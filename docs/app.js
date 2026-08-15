@@ -125,22 +125,27 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   })();
 
-  // ---- 4. MAGIC UI DOCK MAGNIFICATION (GPU ACCELERATED) ----
+  // ---- 4. MAGIC UI DOCK MAGNIFICATION (GPU ACCELERATED SPRING PHYSICS) ----
   (function initMagicDock() {
     const dock = document.getElementById('magic-dock');
     if (!dock) return;
     const dockItems = dock.querySelectorAll('.dock-item');
-    const maxScale = 1.45;
-    const effectRadius = 140; // Proximity threshold in px
-    let isMoving = false;
+    const maxScale = 1.62;
+    const effectRadius = 150; // Proximity threshold in px
+    let mouseX = null;
+    let mouseY = null;
+    const currentScales = new Array(dockItems.length).fill(1);
+    const targetScales = new Array(dockItems.length).fill(1);
+    let animFrame = null;
 
     // Cache dock center coordinates to eliminate layout thrashing
     let itemCenters = [];
     function cacheItemCenters() {
-      itemCenters = Array.from(dockItems).map(item => {
+      itemCenters = Array.from(dockItems).map((item, i) => {
         const rect = item.getBoundingClientRect();
         return {
           el: item,
+          index: i,
           x: rect.left + rect.width / 2,
           y: rect.top + rect.height / 2
         };
@@ -148,39 +153,70 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     cacheItemCenters();
     window.addEventListener('resize', cacheItemCenters, { passive: true });
+    window.addEventListener('scroll', cacheItemCenters, { passive: true });
 
-    function handleMouseMove(e) {
-      if (isMoving) return;
-      isMoving = true;
-      requestAnimationFrame(() => {
-        const mouseX = e.clientX;
-        const mouseY = e.clientY;
+    function updatePhysics() {
+      let isAnimating = false;
 
-        itemCenters.forEach(item => {
+      for (let i = 0; i < itemCenters.length; i++) {
+        const item = itemCenters[i];
+        if (mouseX !== null && mouseY !== null) {
           const dx = mouseX - item.x;
           const dy = mouseY - item.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
 
           if (dist < effectRadius) {
             const factor = Math.cos((dist / effectRadius) * (Math.PI / 2));
-            const scale = 1 + (maxScale - 1) * Math.pow(factor, 1.4);
-            item.el.style.setProperty('--dock-scale', scale.toFixed(3));
+            targetScales[i] = 1 + (maxScale - 1) * Math.pow(factor, 1.6);
           } else {
-            item.el.style.setProperty('--dock-scale', '1');
+            targetScales[i] = 1;
           }
-        });
-        isMoving = false;
-      });
+        } else {
+          targetScales[i] = 1;
+        }
+
+        // Smooth spring damping
+        currentScales[i] += (targetScales[i] - currentScales[i]) * 0.22;
+
+        if (Math.abs(currentScales[i] - targetScales[i]) > 0.002 || targetScales[i] !== 1) {
+          isAnimating = true;
+        } else {
+          currentScales[i] = targetScales[i];
+        }
+
+        item.el.style.setProperty('--dock-scale', currentScales[i].toFixed(3));
+      }
+
+      if (isAnimating || mouseX !== null) {
+        animFrame = requestAnimationFrame(updatePhysics);
+      } else {
+        animFrame = null;
+      }
+    }
+
+    function startPhysics() {
+      if (!animFrame) {
+        animFrame = requestAnimationFrame(updatePhysics);
+      }
+    }
+
+    function handleMouseMove(e) {
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      startPhysics();
     }
 
     function handleMouseLeave() {
-      dockItems.forEach(item => {
-        item.style.setProperty('--dock-scale', '1');
-      });
+      mouseX = null;
+      mouseY = null;
+      startPhysics();
     }
 
     if (window.matchMedia('(hover: hover)').matches) {
-      dock.addEventListener('mouseenter', cacheItemCenters, { passive: true });
+      dock.addEventListener('mouseenter', () => {
+        cacheItemCenters();
+        startPhysics();
+      }, { passive: true });
       dock.addEventListener('mousemove', handleMouseMove, { passive: true });
       dock.addEventListener('mouseleave', handleMouseLeave, { passive: true });
     }

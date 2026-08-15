@@ -2087,7 +2087,7 @@ body.light-theme .tour-showcase-frame {
 }
 
 /* ==========================================================================
-   MAGIC UI DOCK NAVIGATION (Morphing Glass Theme)
+   MAGIC UI DOCK NAVIGATION (macOS Spring Magnification & Glass Capsule)
    ========================================================================== */
 #magic-dock-container {
   position: fixed;
@@ -2096,7 +2096,7 @@ body.light-theme .tour-showcase-frame {
   right: 0;
   display: flex;
   justify-content: center;
-  z-index: 999;
+  z-index: 9999;
   pointer-events: none;
   transform: translateZ(0);
 }
@@ -2104,16 +2104,18 @@ body.light-theme .tour-showcase-frame {
 .magic-dock {
   pointer-events: auto;
   display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 10px 18px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  height: 58px;
   background: var(--theme-dock-bg);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
   border: 1px solid var(--theme-dock-border);
-  border-radius: var(--radius-full);
-  box-shadow: var(--theme-dock-shadow);
-  transform-origin: bottom center;
+  border-radius: var(--radius-2xl);
+  box-shadow: 
+    0 20px 50px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
   transform: translateZ(0);
   will-change: transform;
   transition: 
@@ -2122,24 +2124,30 @@ body.light-theme .tour-showcase-frame {
     box-shadow 0.4s ease;
 }
 
-/* GPU Accelerated Scale Transform */
+body.light-theme .magic-dock {
+  box-shadow: 
+    0 20px 50px rgba(0, 0, 0, 0.12),
+    0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+/* DockIcon Component */
 .dock-item {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   background: var(--theme-dock-item-bg);
   border: 1px solid var(--theme-dock-border);
   color: var(--theme-dock-item-color);
   text-decoration: none;
   cursor: pointer;
-  transform-origin: bottom center;
+  transform-origin: center center;
   transform: scale(var(--dock-scale, 1)) translateZ(0);
   transition: 
-    transform 0.12s var(--ease-dock),
+    transform 0.08s cubic-bezier(0.16, 1, 0.3, 1),
     background 0.2s ease,
     color 0.2s ease,
     border-color 0.2s ease,
@@ -2152,36 +2160,39 @@ body.light-theme .tour-showcase-frame {
   width: 20px;
   height: 20px;
   pointer-events: none;
+  transition: transform 0.08s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .dock-item:hover {
   background: var(--theme-dock-item-hover-bg);
   color: var(--theme-dock-item-hover-color);
-  border-color: var(--theme-dock-item-hover-bg);
-  box-shadow: 0 0 22px rgba(255, 255, 255, 0.4);
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0 20px rgba(255, 255, 255, 0.25);
 }
 
 body.light-theme .dock-item:hover {
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
 }
 
 .dock-item.active {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
   border-color: #ffffff;
   color: #ffffff;
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.2);
 }
 
 body.light-theme .dock-item.active {
   background: rgba(0, 0, 0, 0.12);
   border-color: #000000;
   color: #000000;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.1);
 }
 
 .dock-divider {
   width: 1px;
-  height: 28px;
+  height: 24px;
   background: var(--theme-dock-border);
-  margin: 0 2px;
+  margin: 0 4px;
   align-self: center;
   transition: background 0.4s ease;
 }
@@ -2189,21 +2200,21 @@ body.light-theme .dock-item.active {
 /* Floating Tooltips */
 .dock-tooltip {
   position: absolute;
-  top: -38px;
+  top: -42px;
   left: 50%;
   transform: translateX(-50%) translateY(6px);
-  padding: 4px 10px;
+  padding: 4px 12px;
   background: #18181b;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   font-size: 0.75rem;
   font-weight: 600;
   color: #ffffff;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.15s ease, transform 0.15s var(--ease-smooth);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  transition: opacity 0.15s ease, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
   z-index: 1000;
 }
 
