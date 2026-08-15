@@ -133,29 +133,68 @@ Review findings are mapped to editable markdown templates. You can click a butto
 ## 🛠️ Development Setup & How to Run
 
 ### Prerequisites
-* Node.js (v18+)
-* Git CLI installed and configured
-* GitHub Personal Access Token (PAT) (with `repo` permissions)
+* **Node.js**: Version 18 or higher is required.
+* **Git CLI**: Installed and configured on your machine's path.
+* **GitHub Personal Access Token (PAT)**: Set up with `repo` permissions to allow reading repositories, issues, PRs, and comments.
 
-### Setup
-1. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-2. **Build the packages:**
-   Compile the monorepo workspace packages in order:
-   ```bash
-   npm run build:all
-   ```
+### 1. Initial Installation
+Clone the repository, navigate to the directory, and install all workspace dependencies:
+```bash
+npm install
+```
 
-### Start in Development Mode
-To run Cabin locally:
-1. **Start the React dev server (Terminal 1):**
+### 2. Compile All Workspace Packages
+Before running the application, you must build all local packages in the correct dependency order. We provide a helper command that does this automatically:
+```bash
+npm run build:all
+```
+> [!NOTE]
+> Since this is a monorepo, if you modify any code inside `packages/*` (e.g., `@cabin/shared`, `@cabin/database`), you must re-run `npm run build:all` (or build that specific package using `npm run build -w packages/<package-name>`) for those changes to propagate to the Electron main process or UI.
+
+---
+
+### 🚀 Running in Development Mode
+
+To run Cabin in local development with hot-reloading for the frontend:
+
+1. **Start the Frontend UI Dev Server (Terminal 1)**
+   This starts the Vite development server for the React UI:
    ```bash
    npm run dev:ui
    ```
-2. **Launch the Electron window (Terminal 2):**
+   The UI will now be serving and hot-reloading on `http://localhost:5173`.
+
+2. **Launch the Electron App (Terminal 2)**
+   This compiles the Electron main process code and launches the Electron application shell:
    ```bash
    npm run dev:desktop
    ```
-   Electron will boot up and load the React UI running on `http://localhost:5173`.
+   * Electron automatically detects development mode and loads the UI from `http://localhost:5173`.
+   * The Chromium developer tools will automatically open side-by-side with the dashboard for easy debugging.
+
+---
+
+### 🔧 Troubleshooting Common Development Issues
+
+#### 1. Changes in `packages/` are not appearing
+* **Cause**: You edited a file under `packages/database`, `packages/shared`, etc., but did not recompile the TypeScript output.
+* **Fix**: Run `npm run build:all` to compile all packages, or compile the specific package you edited:
+  ```bash
+  npm run build -w packages/<package-name>
+  ```
+
+#### 2. Port `5173` is already in use
+* **Cause**: Another Vite process is running.
+* **Fix**: Find and kill the process using port 5173, or let Vite assign a different port. Note that if Vite uses a different port (e.g. `5174`), you may need to update the load URL in `apps/desktop/src/main.ts` (around line 59) to match:
+  ```typescript
+  mainWindow.loadURL('http://localhost:5174');
+  ```
+
+#### 3. Database lock or migration issues
+* **Cause**: Schema changes mismatch with local database.
+* **Fix**: Delete or rename the local database file at `~/Cabin/settings/cabin.db` to let the app recreate it on the next launch. Alternatively, ensure database schema additions implement `try/catch ALTER TABLE` wrappers in `CabinDatabase.initialize`.
+
+#### 4. GitHub API authentication issues
+* **Cause**: Missing or invalid Personal Access Token (PAT).
+* **Fix**: Ensure your GitHub PAT has the `repo` scope. Enter this token in the Settings screen of the Cabin dashboard.
+

@@ -1,18 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
-  <!-- Styled Lettermark C / Node Network -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="100%" height="100%" fill="none">
   <defs>
-    <linearGradient id="logo-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#10b981" />
-      <stop offset="100%" stop-color="#3b82f6" />
+    <!-- Background Obsidian Gradient -->
+    <linearGradient id="cabin-bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1c1c24" />
+      <stop offset="100%" stop-color="#09090b" />
     </linearGradient>
+
+    <!-- Platinum Metal Sweep -->
+    <linearGradient id="cabin-metal-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="60%" stop-color="#e4e4e7" />
+      <stop offset="100%" stop-color="#71717a" />
+    </linearGradient>
+
+    <!-- Subdued Foundation Gradient -->
+    <linearGradient id="cabin-subtle-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a1a1aa" />
+      <stop offset="100%" stop-color="#3f3f46" />
+    </linearGradient>
+
+    <!-- Center Core Glow -->
+    <filter id="cabin-core-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
   </defs>
-  <!-- Background Shape -->
-  <rect width="200" height="200" rx="48" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
-  <!-- Network Nodes -->
-  <path d="M60 100c0-22.09 17.91-40 40-40h20m20 0a20 20 0 11-20 20 20 20 0 0120-20z" stroke="url(#logo-grad)" stroke-width="12" stroke-linecap="round"/>
-  <path d="M100 60c0 22.09 17.91 40 40 40" stroke="url(#logo-grad)" stroke-width="12" stroke-linecap="round"/>
-  <circle cx="100" cy="100" r="16" fill="#10b981"/>
-  <circle cx="140" cy="60" r="12" fill="#3b82f6"/>
-  <circle cx="140" cy="140" r="12" fill="#10b981"/>
-  <path d="M100 100c0 22.09 17.91 40 40 40" stroke="url(#logo-grad)" stroke-width="12" stroke-linecap="round" stroke-dasharray="4 4"/>
+
+  <!-- Squircle Base Chassis -->
+  <rect x="2" y="2" width="116" height="116" rx="28" fill="url(#cabin-bg-grad)" stroke="rgba(255, 255, 255, 0.16)" stroke-width="2.5" />
+
+  <!-- Inner Subtle Bevel Highlight -->
+  <rect x="4" y="4" width="112" height="112" rx="26" fill="none" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+
+  <!-- Architectural Cabin Vertex & Review Bracket (Upper Roof) -->
+  <path d="M60 26 L90 52 L80 60 L60 42 L40 60 L30 52 Z" fill="url(#cabin-metal-grad)" />
+
+  <!-- Code Branching Base Chevron (Lower Vault) -->
+  <path d="M38 68 L60 86 L82 68 L90 76 L60 100 L30 76 Z" fill="url(#cabin-subtle-grad)" />
+
+  <!-- Central Review Anchor & Core Beacon -->
+  <circle cx="60" cy="64" r="5" fill="#ffffff" filter="url(#cabin-core-glow)" />
 </svg>

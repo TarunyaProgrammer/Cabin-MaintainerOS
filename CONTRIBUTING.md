@@ -34,14 +34,28 @@ Thank you for your interest in contributing to **Cabin**! This document explains
    ```bash
    npm run build:all
    ```
-5. **Start development servers:**
-   ```bash
-   # Terminal 1 — UI (Vite dev server)
-   npm run dev:ui
+   > [!NOTE]
+   > Because this is a monorepo setup, modifications made inside any dependency packages in `packages/*` require compiling them (either via `npm run build:all` or by running `npm run build -w packages/<package-name>`) for the changes to take effect in Electron or UI.
 
-   # Terminal 2 — Electron main process
+---
+
+## Development Setup
+
+To start developing Cabin locally with hot-reloading for the frontend UI:
+
+1. **Start the Frontend UI Dev Server (Terminal 1)**
+   This runs the Vite server for the React UI:
+   ```bash
+   npm run dev:ui
+   ```
+   The UI will serve at `http://localhost:5173`.
+
+2. **Start the Electron Main Process (Terminal 2)**
+   This compiles and runs the Electron shell:
+   ```bash
    npm run dev:desktop
    ```
+   Electron will launch and load the UI automatically, opening Chromium DevTools alongside it.
 
 ---
 
