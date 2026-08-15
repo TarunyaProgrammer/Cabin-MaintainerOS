@@ -258,9 +258,91 @@
 
       <div class="bento-grid">
         
-        <!-- Bento Card 1: 7-Worker Pipeline Orchestrator (Span 8 / 2 Cols) -->
-        <div class="spotlight-card bento-card span-8" id="card-pipeline">
-          <div class="bento-card-visual">
+        <!-- Bento Card 1: DCO & Commit Files (Span 4 / Col 1) -->
+        <div class="bento-card span-4" id="card-dco">
+          <!-- Background Visual with Top Mask -->
+          <div class="bento-card-bg">
+            <div class="dco-radar-visual">
+              <div class="commit-check-item">
+                <span class="commit-hash">c83a602</span>
+                <span class="commit-msg">Google search console verify</span>
+                <span class="commit-dco-badge"><i data-lucide="check" style="width: 14px; height: 14px;"></i> Signed</span>
+              </div>
+              <div class="commit-check-item">
+                <span class="commit-hash">7c222d4</span>
+                <span class="commit-msg">refactor: worker static analysis</span>
+                <span class="commit-dco-badge"><i data-lucide="check" style="width: 14px; height: 14px;"></i> Signed</span>
+              </div>
+              <div class="commit-check-item">
+                <span class="commit-hash">b199fa0</span>
+                <span class="commit-msg">feat: simple-git worktree isolate</span>
+                <span class="commit-dco-badge"><i data-lucide="check" style="width: 14px; height: 14px;"></i> Signed</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Content (Slides up on hover) -->
+          <div class="bento-card-body">
+            <div class="bento-text-block">
+              <div class="bento-icon">
+                <i data-lucide="shield-check" style="width: 28px; height: 28px;"></i>
+              </div>
+              <h3 class="bento-card-title">DCO Sign-off Verification</h3>
+              <p class="bento-card-desc">Validates commit signatures against origin/main via regex before review.</p>
+            </div>
+            <a href="https://github.com/TarunyaProgrammer/Cabin-MaintainerOS" target="_blank" rel="noopener" class="bento-cta-btn">
+              <span>View DCO Spec</span>
+              <i data-lucide="arrow-right" style="width: 15px; height: 15px;"></i>
+            </a>
+          </div>
+        </div>
+
+        <!-- Bento Card 2: AI Review Spawner & Findings (Span 8 / Col 2) -->
+        <div class="bento-card span-8" id="card-ai">
+          <!-- Background Visual with Top Mask -->
+          <div class="bento-card-bg">
+            <div class="ai-terminal-mock">
+              <div class="ai-terminal-head">
+                <span>spawn: ag review --pr 2002</span>
+                <span class="status-live-pill">LIVE STDOUT</span>
+              </div>
+              <div class="ai-terminal-body" id="ai-stream-logs">
+                <div class="finding-row">
+                  <span class="finding-tag warn">MEDIUM</span>
+                  <span>packages/github/src/index.ts:42 — Add Octokit rate-limit retry handler</span>
+                </div>
+                <div class="finding-row">
+                  <span class="finding-tag info">INFO</span>
+                  <span>packages/database/src/index.ts:18 — SQLite schema migrations verified</span>
+                </div>
+                <div class="finding-row">
+                  <span class="finding-tag warn">NOTICE</span>
+                  <span>packages/workers/src/CIWorker.ts:89 — Combined check runs passed</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Content (Slides up on hover) -->
+          <div class="bento-card-body">
+            <div class="bento-text-block">
+              <div class="bento-icon">
+                <i data-lucide="bot" style="width: 28px; height: 28px;"></i>
+              </div>
+              <h3 class="bento-card-title">AntigravityProvider</h3>
+              <p class="bento-card-desc">Spawns local CLI review processes with real-time stdout streaming to the React interface.</p>
+            </div>
+            <a href="https://github.com/TarunyaProgrammer/Cabin-MaintainerOS/tree/main/packages/providers" target="_blank" rel="noopener" class="bento-cta-btn">
+              <span>Explore Provider</span>
+              <i data-lucide="arrow-right" style="width: 15px; height: 15px;"></i>
+            </a>
+          </div>
+        </div>
+
+        <!-- Bento Card 3: 7-Worker Pipeline Orchestrator (Span 8 / Col 1-2) -->
+        <div class="bento-card span-8" id="card-pipeline">
+          <!-- Background Visual with Top Mask -->
+          <div class="bento-card-bg">
             <div class="pipeline-interactive-box">
               <div class="pipeline-stage-list" id="pipeline-stages-list">
                 <button class="pipeline-stage-btn active" data-stage="1"><span>01</span> GitHubWorker</button>
@@ -279,133 +361,46 @@
             </div>
           </div>
 
-          <div class="bento-card-content">
-            <div class="bento-icon-wrapper">
-              <i data-lucide="git-merge" style="width: 22px; height: 22px;"></i>
+          <!-- Bottom Content (Slides up on hover) -->
+          <div class="bento-card-body">
+            <div class="bento-text-block">
+              <div class="bento-icon">
+                <i data-lucide="git-merge" style="width: 28px; height: 28px;"></i>
+              </div>
+              <h3 class="bento-card-title">7-Worker Pipeline Orchestrator</h3>
+              <p class="bento-card-desc">Sequential static analysis gathering PR diffs, CI check runs, DCO signatures, and review comments in under 10s.</p>
             </div>
-            <h3 class="bento-card-title">7-Worker Pipeline Orchestrator</h3>
-            <p class="bento-card-desc">Sequential static analysis pipeline in <code>packages/workers</code> extracting diffs, CI check runs, DCO signatures, and review comments before running AI.</p>
-            <a href="#how-it-works" class="bento-cta-link">
-              <span>Inspect Worker Pipeline</span>
+            <a href="#how-it-works" class="bento-cta-btn">
+              <span>Inspect Pipeline Units</span>
               <i data-lucide="arrow-right" style="width: 15px; height: 15px;"></i>
             </a>
           </div>
         </div>
 
-        <!-- Bento Card 2: AI Review Spawner (Span 4 / 1 Col) -->
-        <div class="spotlight-card bento-card span-4" id="card-ai">
-          <div class="bento-card-visual">
-            <div class="ai-terminal-mock">
-              <div class="ai-terminal-head">
-                <span>spawn: ag review --pr 2002</span>
-                <span class="status-live-pill">LIVE</span>
-              </div>
-              <div class="ai-terminal-body" id="ai-stream-logs">
-                <div class="finding-row">
-                  <span class="finding-tag warn">MEDIUM</span>
-                  <span>packages/github/src/index.ts:42 — Add Octokit rate-limit retry handler</span>
-                </div>
-                <div class="finding-row">
-                  <span class="finding-tag info">INFO</span>
-                  <span>packages/database/src/index.ts:18 — SQLite migrations verified</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="bento-card-content">
-            <div class="bento-icon-wrapper">
-              <i data-lucide="bot" style="width: 22px; height: 22px;"></i>
-            </div>
-            <h3 class="bento-card-title">AntigravityProvider</h3>
-            <p class="bento-card-desc">Spawns local CLI review processes via <code>child_process.spawn()</code> with real-time stdout streaming to the React interface.</p>
-            <a href="https://github.com/TarunyaProgrammer/Cabin-MaintainerOS/tree/main/packages/providers" target="_blank" rel="noopener" class="bento-cta-link">
-              <span>Explore Provider</span>
-              <i data-lucide="arrow-up-right" style="width: 15px; height: 15px;"></i>
-            </a>
-          </div>
-        </div>
-
-        <!-- Bento Card 3: DCO & Commit Compliance (Span 4) -->
-        <div class="spotlight-card bento-card span-4" id="card-dco">
-          <div class="bento-card-visual">
-            <div class="dco-radar-visual">
-              <div class="commit-check-item">
-                <span class="commit-hash">c83a602</span>
-                <span class="commit-msg">Google search console verify</span>
-                <span class="commit-dco-badge"><i data-lucide="check" style="width: 14px; height: 14px;"></i> Signed</span>
-              </div>
-              <div class="commit-check-item">
-                <span class="commit-hash">7c222d4</span>
-                <span class="commit-msg">refactor: worker static analysis pipeline</span>
-                <span class="commit-dco-badge"><i data-lucide="check" style="width: 14px; height: 14px;"></i> Signed</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="bento-card-content">
-            <div class="bento-icon-wrapper">
-              <i data-lucide="shield-check" style="width: 22px; height: 22px;"></i>
-            </div>
-            <h3 class="bento-card-title">DCO Sign-off Verification</h3>
-            <p class="bento-card-desc">Runs git diff logs against <code>origin/main..prBranch</code> and regex-validates <code>Signed-off-by: author &lt;email&gt;</code>.</p>
-            <a href="https://github.com/TarunyaProgrammer/Cabin-MaintainerOS" target="_blank" rel="noopener" class="bento-cta-link">
-              <span>View DCO Spec</span>
-              <i data-lucide="arrow-up-right" style="width: 15px; height: 15px;"></i>
-            </a>
-          </div>
-        </div>
-
-        <!-- Bento Card 4: SQLite Database Ledger (Span 4) -->
-        <div class="spotlight-card bento-card span-4" id="card-sqlite">
-          <div class="bento-card-visual">
+        <!-- Bento Card 4: SQLite Audit Storage (Span 4 / Col 3) -->
+        <div class="bento-card span-4" id="card-sqlite">
+          <!-- Background Visual with Top Mask -->
+          <div class="bento-card-bg">
             <div class="sqlite-code-block">
               <span class="code-keyword">CREATE TABLE</span> review_sessions (<br/>
               &nbsp;&nbsp;id <span class="code-str">TEXT PRIMARY KEY</span>,<br/>
-              &nbsp;&nbsp;decision <span class="code-str">TEXT</span>, ai_summary <span class="code-str">TEXT</span>,<br/>
-              &nbsp;&nbsp;worker_logs_json <span class="code-str">TEXT</span><br/>
+              &nbsp;&nbsp;pr_number <span class="code-str">INTEGER</span>,<br/>
+              &nbsp;&nbsp;decision <span class="code-str">TEXT</span>, ai_summary <span class="code-str">TEXT</span><br/>
               );
             </div>
           </div>
 
-          <div class="bento-card-content">
-            <div class="bento-icon-wrapper">
-              <i data-lucide="database" style="width: 22px; height: 22px;"></i>
+          <!-- Bottom Content (Slides up on hover) -->
+          <div class="bento-card-body">
+            <div class="bento-text-block">
+              <div class="bento-icon">
+                <i data-lucide="database" style="width: 28px; height: 28px;"></i>
+              </div>
+              <h3 class="bento-card-title">CabinDatabase (cabin.db)</h3>
+              <p class="bento-card-desc">Persistent local SQLite storage for settings, repositories, cached PRs, and review decisions.</p>
             </div>
-            <h3 class="bento-card-title">CabinDatabase (cabin.db)</h3>
-            <p class="bento-card-desc">Persistent local SQLite storage for settings, repositories, cached PRs, and review decisions with zero cloud lock-in.</p>
-            <a href="https://github.com/TarunyaProgrammer/Cabin-MaintainerOS/tree/main/packages/database" target="_blank" rel="noopener" class="bento-cta-link">
+            <a href="https://github.com/TarunyaProgrammer/Cabin-MaintainerOS/tree/main/packages/database" target="_blank" rel="noopener" class="bento-cta-btn">
               <span>Inspect Database Schema</span>
-              <i data-lucide="arrow-up-right" style="width: 15px; height: 15px;"></i>
-            </a>
-          </div>
-        </div>
-
-        <!-- Bento Card 5: 30-Minute Sync Loop & Worktrees (Span 4) -->
-        <div class="spotlight-card bento-card span-4" id="card-multirepo">
-          <div class="bento-card-visual">
-            <div class="dco-radar-visual">
-              <div class="commit-check-item">
-                <span class="commit-hash">Cabin-MaintainerOS</span>
-                <span class="commit-msg">Local repo synced</span>
-                <span class="commit-dco-badge" style="color: #10b981;"><i data-lucide="check" style="width: 14px; height: 14px;"></i> Synced</span>
-              </div>
-              <div class="commit-check-item">
-                <span class="commit-hash">~/Cabin/repositories</span>
-                <span class="commit-msg">Git worktrees isolated</span>
-                <span class="commit-dco-badge" style="color: #60a5fa;"><i data-lucide="hard-drive" style="width: 14px; height: 14px;"></i> Local</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="bento-card-content">
-            <div class="bento-icon-wrapper">
-              <i data-lucide="folder-git-2" style="width: 22px; height: 22px;"></i>
-            </div>
-            <h3 class="bento-card-title">30m Background Sync Loop</h3>
-            <p class="bento-card-desc">Electron main process automatically polls assigned reviews via Octokit and isolates branches in local git worktrees.</p>
-            <a href="#download" class="bento-cta-link">
-              <span>Get Cabin Desktop</span>
               <i data-lucide="arrow-right" style="width: 15px; height: 15px;"></i>
             </a>
           </div>

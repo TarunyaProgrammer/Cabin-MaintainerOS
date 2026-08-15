@@ -1068,41 +1068,24 @@ body.light-theme .marquee-container {
   background: var(--theme-card-bg);
   border: 1px solid var(--theme-card-border);
   border-radius: var(--radius-xl);
-  padding: 32px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-end;
+  min-height: 380px;
   box-shadow: var(--theme-card-shadow);
   transition: 
     background 0.4s ease,
-    border-color 0.25s var(--ease-smooth),
+    border-color 0.3s var(--ease-smooth),
     box-shadow 0.4s ease,
-    transform 0.25s var(--ease-smooth);
+    transform 0.3s var(--ease-smooth);
   transform: translateZ(0);
   will-change: transform, border-color;
 }
 
 .bento-card:hover {
   border-color: var(--theme-card-border-hover);
-  transform: translateY(-3px) translateZ(0);
-}
-
-.bento-card-visual {
-  position: relative;
-  width: 100%;
-  transition: transform 0.35s var(--ease-smooth);
-  transform-origin: center center;
-}
-
-.bento-card:hover .bento-card-visual {
-  transform: scale(1.02);
-}
-
-.bento-card-content {
-  position: relative;
-  z-index: 2;
-  margin-top: 1.5rem;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
 }
 
 /* Dynamic Radial Mouse Spotlight */
@@ -1119,6 +1102,7 @@ body.light-theme .marquee-container {
   opacity: 0;
   transition: opacity 0.3s ease;
   transform: translateZ(0);
+  z-index: 2;
 }
 
 body.light-theme .bento-card::before {
@@ -1133,78 +1117,116 @@ body.light-theme .bento-card::before {
   opacity: 1;
 }
 
+/* 1. Background Visual Layer (Top Half with Mask) */
+.bento-card-bg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 24px;
+  pointer-events: auto;
+  mask-image: linear-gradient(to top, transparent 10%, #000 70%);
+  -webkit-mask-image: linear-gradient(to top, transparent 10%, #000 70%);
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), filter 0.35s ease;
+  transform-origin: top center;
+  z-index: 1;
+}
+
+.bento-card:hover .bento-card-bg {
+  transform: scale(1.03);
+}
+
+/* 2. Bottom Content Body */
+.bento-card-body {
+  position: relative;
+  z-index: 10;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.bento-text-block {
+  transform: translateY(0);
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.bento-card:hover .bento-text-block {
+  transform: translateY(-32px);
+}
+
+.bento-icon {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  color: var(--theme-text-high);
+  margin-bottom: 0.75rem;
+  transform-origin: left center;
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), color 0.3s ease;
+}
+
+.bento-card:hover .bento-icon {
+  transform: scale(0.85);
+}
+
+.bento-card-title {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--theme-text-high);
+  letter-spacing: -0.02em;
+  margin-bottom: 0.35rem;
+  transition: color 0.4s ease;
+}
+
+.bento-card-desc {
+  font-size: 0.9rem;
+  color: var(--theme-text-medium);
+  line-height: 1.5;
+  transition: color 0.4s ease;
+}
+
+/* 3. CTA Action Button (Slides up and fades in on hover) */
+.bento-cta-btn {
+  position: absolute;
+  bottom: 24px;
+  left: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--theme-text-high);
+  text-decoration: none;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.bento-card:hover .bento-cta-btn {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.bento-cta-btn i,
+.bento-cta-btn svg {
+  transition: transform 0.2s ease;
+}
+
+.bento-cta-btn:hover i,
+.bento-cta-btn:hover svg {
+  transform: translateX(4px);
+}
+
 /* Grid Spans */
 .span-8 { grid-column: span 8; }
 .span-6 { grid-column: span 6; }
 .span-4 { grid-column: span 4; }
 .span-12 { grid-column: span 12; }
-
-.bento-icon-wrapper {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  background: var(--theme-tag-bg);
-  border: 1px solid var(--theme-card-border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--theme-text-high);
-  margin-bottom: 1rem;
-  transition: background 0.4s ease, border-color 0.4s ease, color 0.4s ease;
-}
-
-.bento-card-title {
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--theme-text-high);
-  letter-spacing: -0.02em;
-  margin-bottom: 0.5rem;
-  transition: color 0.4s ease;
-}
-
-.bento-card-desc {
-  font-size: 0.92rem;
-  color: var(--theme-text-medium);
-  line-height: 1.6;
-  transition: color 0.4s ease;
-}
-
-.bento-card-desc code {
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  padding: 2px 6px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--theme-card-border);
-  border-radius: 4px;
-  color: var(--theme-text-high);
-}
-
-body.light-theme .bento-card-desc code {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-/* Magic UI Bento CTA Action Link */
-.bento-cta-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 1rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--theme-text-high);
-  text-decoration: none;
-  transition: color 0.2s ease, transform 0.2s ease;
-}
-
-.bento-cta-link i,
-.bento-cta-link svg {
-  transition: transform 0.2s var(--ease-spring);
-}
-
-.bento-card:hover .bento-cta-link i,
-.bento-card:hover .bento-cta-link svg {
-  transform: translateX(4px);
-}
 
 .status-live-pill {
   display: inline-flex;
