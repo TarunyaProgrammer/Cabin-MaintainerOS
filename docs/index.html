@@ -429,112 +429,121 @@
       <!-- Magic UI Animated Beam Integration Network -->
       <div class="animated-beam-wrapper" id="animated-beam-showcase">
         
-        <!-- SVG Curved Light Beams Layer -->
-        <svg class="animated-beams-svg" id="beams-svg-canvas" viewBox="0 0 640 300" preserveAspectRatio="xMidYMid meet">
+        <!-- Dynamic SVG Curved Light Beams Layer -->
+        <svg class="animated-beams-svg" id="beams-svg-canvas">
           <defs>
             <!-- Luminous Gradients for Inputs (Left -> Center) -->
-            <linearGradient id="beam-grad-1" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id="beam-grad-1" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#3b82f6" stop-opacity="0" />
               <stop offset="60%" stop-color="#60a5fa" stop-opacity="1" />
               <stop offset="100%" stop-color="#ffffff" stop-opacity="1" />
             </linearGradient>
 
-            <linearGradient id="beam-grad-2" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id="beam-grad-2" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#10b981" stop-opacity="0" />
               <stop offset="60%" stop-color="#34d399" stop-opacity="1" />
               <stop offset="100%" stop-color="#ffffff" stop-opacity="1" />
             </linearGradient>
 
-            <linearGradient id="beam-grad-3" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id="beam-grad-3" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#f59e0b" stop-opacity="0" />
               <stop offset="60%" stop-color="#fbbf24" stop-opacity="1" />
               <stop offset="100%" stop-color="#ffffff" stop-opacity="1" />
             </linearGradient>
 
             <!-- Luminous Gradients for Outputs (Center -> Right) -->
-            <linearGradient id="beam-grad-4" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id="beam-grad-4" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
               <stop offset="40%" stop-color="#a78bfa" stop-opacity="1" />
               <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0" />
             </linearGradient>
 
-            <linearGradient id="beam-grad-5" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id="beam-grad-5" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
               <stop offset="40%" stop-color="#34d399" stop-opacity="1" />
               <stop offset="100%" stop-color="#059669" stop-opacity="0" />
             </linearGradient>
 
-            <linearGradient id="beam-grad-6" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id="beam-grad-6" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
               <stop offset="40%" stop-color="#38bdf8" stop-opacity="1" />
               <stop offset="100%" stop-color="#0284c7" stop-opacity="0" />
             </linearGradient>
           </defs>
 
-          <!-- Static Background Tracks -->
-          <path class="beam-track" d="M 60 50 C 180 50, 210 142, 320 142" />
-          <path class="beam-track" d="M 60 150 L 320 150" />
-          <path class="beam-track" d="M 60 250 C 180 250, 210 158, 320 158" />
+          <!-- Dynamic Tracks (Calculated dynamically via JS) -->
+          <path id="track-1" class="beam-track" />
+          <path id="track-2" class="beam-track" />
+          <path id="track-3" class="beam-track" />
+          <path id="track-4" class="beam-track" />
+          <path id="track-5" class="beam-track" />
+          <path id="track-6" class="beam-track" />
 
-          <path class="beam-track" d="M 320 142 C 430 142, 460 50, 580 50" />
-          <path class="beam-track" d="M 320 150 L 580 150" />
-          <path class="beam-track" d="M 320 158 C 430 158, 460 250, 580 250" />
-
-          <!-- Animated Beams Flowing In (Left to Center) -->
-          <path class="beam-path-animated beam-in-1" stroke="url(#beam-grad-1)" d="M 60 50 C 180 50, 210 142, 320 142" />
-          <path class="beam-path-animated beam-in-2" stroke="url(#beam-grad-2)" d="M 60 150 L 320 150" />
-          <path class="beam-path-animated beam-in-3" stroke="url(#beam-grad-3)" d="M 60 250 C 180 250, 210 158, 320 158" />
-
-          <!-- Animated Beams Flowing Out (Center to Right) -->
-          <path class="beam-path-animated beam-out-1" stroke="url(#beam-grad-4)" d="M 320 142 C 430 142, 460 50, 580 50" />
-          <path class="beam-path-animated beam-out-2" stroke="url(#beam-grad-5)" d="M 320 150 L 580 150" />
-          <path class="beam-path-animated beam-out-3" stroke="url(#beam-grad-6)" d="M 320 158 C 430 158, 460 250, 580 250" />
+          <!-- Dynamic Animated Flow Beams -->
+          <path id="beam-1" class="beam-path-animated beam-in-1" stroke="url(#beam-grad-1)" />
+          <path id="beam-2" class="beam-path-animated beam-in-2" stroke="url(#beam-grad-2)" />
+          <path id="beam-3" class="beam-path-animated beam-in-3" stroke="url(#beam-grad-3)" />
+          <path id="beam-4" class="beam-path-animated beam-out-1" stroke="url(#beam-grad-4)" />
+          <path id="beam-5" class="beam-path-animated beam-out-2" stroke="url(#beam-grad-5)" />
+          <path id="beam-6" class="beam-path-animated beam-out-3" stroke="url(#beam-grad-6)" />
         </svg>
 
         <!-- Circular Nodes Matrix (Magic UI Circle Component Layout) -->
-        <div class="beam-matrix-container">
+        <div class="beam-matrix-container" id="beam-nodes-container">
           
           <!-- Row 1: Top Inputs & Outputs -->
           <div class="beam-matrix-row">
-            <div class="beam-circle-node" data-tooltip="GitHub API (Octokit)">
-              <div class="beam-icon-box blue"><i data-lucide="github"></i></div>
+            <div class="beam-circle-node" id="beam-node-1">
+              <div class="beam-icon-box github">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+              </div>
               <span class="beam-node-label">GitHub API</span>
             </div>
-            <div class="beam-circle-node" data-tooltip="Antigravity AI (ag review --pr)">
-              <div class="beam-icon-box purple"><i data-lucide="bot"></i></div>
+            <div class="beam-circle-node" id="beam-node-4">
+              <div class="beam-icon-box ai">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
+              </div>
               <span class="beam-node-label">Antigravity AI</span>
             </div>
           </div>
 
           <!-- Row 2: Middle Inputs, Center Core Hub, & Output -->
           <div class="beam-matrix-row">
-            <div class="beam-circle-node" data-tooltip="simple-git (Local Worktrees)">
-              <div class="beam-icon-box emerald"><i data-lucide="git-branch"></i></div>
+            <div class="beam-circle-node" id="beam-node-2">
+              <div class="beam-icon-box git">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+              </div>
               <span class="beam-node-label">simple-git</span>
             </div>
 
             <!-- Central Hub (Cabin Core Engine) -->
-            <div class="beam-circle-hub" data-tooltip="Cabin Core Engine (Sequential Pipeline Orchestrator)">
+            <div class="beam-circle-hub" id="beam-hub">
               <div class="hub-icon-core">
                 <img src="logo.svg" alt="Cabin Core" class="hub-core-logo" />
               </div>
               <span class="hub-core-label">Cabin Core</span>
             </div>
 
-            <div class="beam-circle-node" data-tooltip="SQLite (cabin.db Audit Ledger)">
-              <div class="beam-icon-box emerald"><i data-lucide="database"></i></div>
+            <div class="beam-circle-node" id="beam-node-5">
+              <div class="beam-icon-box sqlite">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>
+              </div>
               <span class="beam-node-label">SQLite Ledger</span>
             </div>
           </div>
 
           <!-- Row 3: Bottom Inputs & Outputs -->
           <div class="beam-matrix-row">
-            <div class="beam-circle-node" data-tooltip="CI & DCO Check Verification">
-              <div class="beam-icon-box amber"><i data-lucide="shield-check"></i></div>
+            <div class="beam-circle-node" id="beam-node-3">
+              <div class="beam-icon-box ci">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
               <span class="beam-node-label">CI / DCO</span>
             </div>
-            <div class="beam-circle-node" data-tooltip="Instant GitHub Review Decision">
-              <div class="beam-icon-box blue"><i data-lucide="send"></i></div>
+            <div class="beam-circle-node" id="beam-node-6">
+              <div class="beam-icon-box send">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+              </div>
               <span class="beam-node-label">Submit Review</span>
             </div>
           </div>

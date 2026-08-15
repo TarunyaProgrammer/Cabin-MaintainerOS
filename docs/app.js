@@ -626,6 +626,110 @@ document.addEventListener('DOMContentLoaded', () => {
     renderLoop();
   })();
 
+  // ---- 13.5. MAGIC UI ANIMATED BEAM DYNAMIC PATH GENERATOR ----
+  (function initAnimatedBeams() {
+    const svg = document.getElementById('beams-svg-canvas');
+    const container = document.getElementById('animated-beam-showcase');
+    if (!svg || !container) return;
+
+    const node1 = document.getElementById('beam-node-1'); // GitHub API
+    const node2 = document.getElementById('beam-node-2'); // simple-git
+    const node3 = document.getElementById('beam-node-3'); // CI / DCO
+    const hub   = document.getElementById('beam-hub');    // Cabin Core
+    const node4 = document.getElementById('beam-node-4'); // Antigravity AI
+    const node5 = document.getElementById('beam-node-5'); // SQLite
+    const node6 = document.getElementById('beam-node-6'); // Submit Review
+
+    function getCenter(el, parentRect) {
+      const rect = el.getBoundingClientRect();
+      return {
+        x: rect.left - parentRect.left + rect.width / 2,
+        y: rect.top - parentRect.top + rect.height / 2
+      };
+    }
+
+    function createCurvedPath(p1, p2, curvature = 0) {
+      const sx = p1.x;
+      const sy = p1.y;
+      const ex = p2.x;
+      const ey = p2.y;
+      const midX = (sx + ex) / 2;
+      
+      const c1x = midX;
+      const c1y = sy + curvature;
+      const c2x = midX;
+      const c2y = ey - curvature;
+
+      return `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    }
+
+    function setGradientCoords(gradId, p1, p2) {
+      const grad = document.getElementById(gradId);
+      if (grad) {
+        grad.setAttribute('x1', p1.x.toFixed(1));
+        grad.setAttribute('y1', p1.y.toFixed(1));
+        grad.setAttribute('x2', p2.x.toFixed(1));
+        grad.setAttribute('y2', p2.y.toFixed(1));
+      }
+    }
+
+    function updateBeams() {
+      if (!node1 || !node2 || !node3 || !hub || !node4 || !node5 || !node6) return;
+      const containerRect = container.getBoundingClientRect();
+      if (containerRect.width === 0 || containerRect.height === 0) return;
+      
+      svg.setAttribute('viewBox', `0 0 ${containerRect.width} ${containerRect.height}`);
+
+      const p1 = getCenter(node1.querySelector('.beam-icon-box') || node1, containerRect);
+      const p2 = getCenter(node2.querySelector('.beam-icon-box') || node2, containerRect);
+      const p3 = getCenter(node3.querySelector('.beam-icon-box') || node3, containerRect);
+      const ph = getCenter(hub.querySelector('.hub-icon-core') || hub, containerRect);
+      const p4 = getCenter(node4.querySelector('.beam-icon-box') || node4, containerRect);
+      const p5 = getCenter(node5.querySelector('.beam-icon-box') || node5, containerRect);
+      const p6 = getCenter(node6.querySelector('.beam-icon-box') || node6, containerRect);
+
+      // Inward paths (Left inputs -> Center Hub)
+      const path1 = createCurvedPath(p1, { x: ph.x, y: ph.y - 6 }, -50);
+      const path2 = `M ${p2.x.toFixed(1)} ${p2.y.toFixed(1)} L ${ph.x.toFixed(1)} ${ph.y.toFixed(1)}`;
+      const path3 = createCurvedPath(p3, { x: ph.x, y: ph.y + 6 }, 50);
+
+      // Outward paths (Center Hub -> Right outputs)
+      const path4 = createCurvedPath({ x: ph.x, y: ph.y - 6 }, p4, -50);
+      const path5 = `M ${ph.x.toFixed(1)} ${ph.y.toFixed(1)} L ${p5.x.toFixed(1)} ${p5.y.toFixed(1)}`;
+      const path6 = createCurvedPath({ x: ph.x, y: ph.y + 6 }, p6, 50);
+
+      // Set Track Paths
+      document.getElementById('track-1')?.setAttribute('d', path1);
+      document.getElementById('track-2')?.setAttribute('d', path2);
+      document.getElementById('track-3')?.setAttribute('d', path3);
+      document.getElementById('track-4')?.setAttribute('d', path4);
+      document.getElementById('track-5')?.setAttribute('d', path5);
+      document.getElementById('track-6')?.setAttribute('d', path6);
+
+      // Set Animated Beam Paths
+      document.getElementById('beam-1')?.setAttribute('d', path1);
+      document.getElementById('beam-2')?.setAttribute('d', path2);
+      document.getElementById('beam-3')?.setAttribute('d', path3);
+      document.getElementById('beam-4')?.setAttribute('d', path4);
+      document.getElementById('beam-5')?.setAttribute('d', path5);
+      document.getElementById('beam-6')?.setAttribute('d', path6);
+
+      // Set linearGradient coordinates
+      setGradientCoords('beam-grad-1', p1, ph);
+      setGradientCoords('beam-grad-2', p2, ph);
+      setGradientCoords('beam-grad-3', p3, ph);
+      setGradientCoords('beam-grad-4', ph, p4);
+      setGradientCoords('beam-grad-5', ph, p5);
+      setGradientCoords('beam-grad-6', ph, p6);
+    }
+
+    requestAnimationFrame(updateBeams);
+    setTimeout(updateBeams, 100);
+    setTimeout(updateBeams, 400);
+    window.addEventListener('resize', updateBeams, { passive: true });
+    window.addEventListener('orientationchange', updateBeams, { passive: true });
+  })();
+
   // ---- 14. GSAP ENTRANCE ANIMATIONS ----
   window.addEventListener('load', () => {
     if (typeof gsap === 'undefined') return;
