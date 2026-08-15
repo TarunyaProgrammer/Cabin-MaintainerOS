@@ -2124,7 +2124,7 @@ body.light-theme .tour-showcase-frame {
 }
 
 /* ==========================================================================
-   MAGIC UI DOCK NAVIGATION (macOS Spring Magnification & Glass Capsule)
+   MAGIC UI DOCK NAVIGATION (Refined Floating Glass Capsule)
    ========================================================================== */
 #magic-dock-container {
   position: fixed;
@@ -2142,19 +2142,18 @@ body.light-theme .tour-showcase-frame {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  height: 58px;
+  gap: 6px;
+  padding: 6px 12px;
+  height: 52px;
   background: var(--theme-dock-bg);
-  backdrop-filter: blur(32px) saturate(180%);
-  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
   border: 1px solid var(--theme-dock-border);
-  border-radius: var(--radius-2xl);
+  border-radius: var(--radius-full);
   box-shadow: 
-    0 20px 50px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.06);
+    0 16px 40px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
   transform: translateZ(0);
-  will-change: transform;
   transition: 
     background 0.4s ease,
     border-color 0.4s ease,
@@ -2163,28 +2162,27 @@ body.light-theme .tour-showcase-frame {
 
 body.light-theme .magic-dock {
   box-shadow: 
-    0 20px 50px rgba(0, 0, 0, 0.12),
+    0 16px 40px rgba(0, 0, 0, 0.1),
     0 0 0 1px rgba(0, 0, 0, 0.05);
 }
 
-/* DockIcon Component */
+/* DockIcon Component (Fixed Size, Subtle Vertical Float) */
 .dock-item {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: var(--theme-dock-item-bg);
-  border: 1px solid var(--theme-dock-border);
-  color: var(--theme-dock-item-color);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--theme-text-medium);
   text-decoration: none;
   cursor: pointer;
-  transform-origin: center center;
-  transform: scale(var(--dock-scale, 1)) translateZ(0);
+  transform: translateY(0) translateZ(0);
   transition: 
-    transform 0.08s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     background 0.2s ease,
     color 0.2s ease,
     border-color 0.2s ease,
@@ -2197,39 +2195,41 @@ body.light-theme .magic-dock {
   width: 20px;
   height: 20px;
   pointer-events: none;
-  transition: transform 0.08s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: color 0.2s ease;
 }
 
 .dock-item:hover {
-  background: var(--theme-dock-item-hover-bg);
-  color: var(--theme-dock-item-hover-color);
-  border-color: rgba(255, 255, 255, 0.4);
-  box-shadow: 0 0 20px rgba(255, 255, 255, 0.25);
+  transform: translateY(-4px) translateZ(0);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
 }
 
 body.light-theme .dock-item:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  background: rgba(0, 0, 0, 0.08);
+  color: #09090b;
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 
 .dock-item.active {
-  background: rgba(255, 255, 255, 0.22);
-  border-color: #ffffff;
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.35);
   color: #ffffff;
-  box-shadow: 0 0 16px rgba(255, 255, 255, 0.2);
 }
 
 body.light-theme .dock-item.active {
   background: rgba(0, 0, 0, 0.12);
-  border-color: #000000;
-  color: #000000;
-  box-shadow: 0 0 12px rgba(0, 0, 0, 0.1);
+  border-color: rgba(0, 0, 0, 0.2);
+  color: #09090b;
 }
 
 .dock-divider {
   width: 1px;
-  height: 24px;
+  height: 20px;
   background: var(--theme-dock-border);
-  margin: 0 4px;
+  margin: 0 2px;
   align-self: center;
   transition: background 0.4s ease;
 }
@@ -2237,21 +2237,21 @@ body.light-theme .dock-item.active {
 /* Floating Tooltips */
 .dock-tooltip {
   position: absolute;
-  top: -42px;
+  top: -38px;
   left: 50%;
-  transform: translateX(-50%) translateY(6px);
-  padding: 4px 12px;
+  transform: translateX(-50%) translateY(4px);
+  padding: 4px 10px;
   background: #18181b;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius-md);
-  font-size: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
   font-weight: 600;
   color: #ffffff;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.15s ease, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
   z-index: 1000;
 }
 
