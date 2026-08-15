@@ -2124,7 +2124,7 @@ body.light-theme .tour-showcase-frame {
 }
 
 /* ==========================================================================
-   MAGIC UI DOCK NAVIGATION (Official Custom Direction / Middle Dock Demo)
+   MAGIC UI / MACOS FLOATING DOCK (Independent Icons & Layout Shift Physics)
    ========================================================================== */
 #magic-dock-container {
   position: fixed;
@@ -2143,16 +2143,16 @@ body.light-theme .tour-showcase-frame {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  height: 58px;
-  background: rgba(10, 10, 14, 0.75);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 18px;
+  padding: 6px 14px;
+  height: 64px;
+  background: rgba(15, 15, 20, 0.75);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
   box-shadow: 
     0 20px 50px rgba(0, 0, 0, 0.6),
-    0 0 0 1px rgba(255, 255, 255, 0.04);
+    0 0 0 1px rgba(255, 255, 255, 0.05);
   transform: translateZ(0);
   transition: 
     background 0.3s ease,
@@ -2168,25 +2168,27 @@ body.light-theme .magic-dock {
     0 0 0 1px rgba(0, 0, 0, 0.04);
 }
 
-/* Magic UI DockIcon Component */
+/* Independent Naked DockIcon (No circular background/border) */
 .dock-item {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
   background: transparent;
   border: none;
+  border-radius: 12px;
   color: #a1a1aa;
   text-decoration: none;
   cursor: pointer;
+  padding: 6px;
+  flex-shrink: 0;
   transform: translateZ(0);
   transition: 
-    background 0.2s ease,
     color 0.2s ease,
-    transform 0.2s ease;
+    background 0.2s ease;
+  will-change: width, height;
 }
 
 body.light-theme .dock-item {
@@ -2195,38 +2197,56 @@ body.light-theme .dock-item {
 
 .dock-item svg,
 .dock-item i {
-  width: 22px;
-  height: 22px;
+  width: 100%;
+  height: 100%;
+  max-width: 28px;
+  max-height: 28px;
   pointer-events: none;
-  transition: color 0.2s ease, transform 0.2s ease;
+  transition: color 0.2s ease;
 }
 
 .dock-item:hover {
-  background: rgba(255, 255, 255, 0.1);
   color: #ffffff;
 }
 
 body.light-theme .dock-item:hover {
-  background: rgba(0, 0, 0, 0.06);
   color: #09090b;
 }
 
+/* macOS Active Dot Indicator */
+.dock-item.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+}
+
+body.light-theme .dock-item.active::after {
+  background: #09090b;
+  box-shadow: none;
+}
+
 .dock-item.active {
-  background: rgba(255, 255, 255, 0.15);
   color: #ffffff;
 }
 
 body.light-theme .dock-item.active {
-  background: rgba(0, 0, 0, 0.09);
   color: #09090b;
 }
 
 .dock-divider {
   width: 1px;
-  height: 24px;
-  background: rgba(255, 255, 255, 0.14);
+  height: 26px;
+  background: rgba(255, 255, 255, 0.16);
   margin: 0 2px;
   align-self: center;
+  flex-shrink: 0;
 }
 
 body.light-theme .dock-divider {
@@ -2236,7 +2256,7 @@ body.light-theme .dock-divider {
 /* Floating Tooltips */
 .dock-tooltip {
   position: absolute;
-  top: -40px;
+  top: -38px;
   left: 50%;
   transform: translateX(-50%) translateY(4px);
   padding: 4px 10px;
@@ -2244,7 +2264,7 @@ body.light-theme .dock-divider {
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 6px;
   font-size: 0.72rem;
-  font-weight: 500;
+  font-weight: 600;
   color: #ffffff;
   white-space: nowrap;
   pointer-events: none;

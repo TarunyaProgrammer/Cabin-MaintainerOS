@@ -125,11 +125,86 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   })();
 
-  // ---- 4. MAGIC UI FLOATING DOCK NAVIGATION ----
+  // ---- 4. MACOS DOCK PROXIMITY EXPANSION & SIBLING SHIFT PHYSICS ----
   (function initMagicDock() {
     const dock = document.getElementById('magic-dock');
     if (!dock) return;
-    const dockItems = dock.querySelectorAll('.dock-item');
+    const dockItems = Array.from(dock.querySelectorAll('.dock-item'));
+    const baseSize = 40;  // Normal resting width/height in px
+    const maxSize = 62;   // Max focused width/height in px
+    const radius = 130;   // Proximity wave radius in px
+
+    let mouseX = null;
+    const currentSizes = new Array(dockItems.length).fill(baseSize);
+    const targetSizes = new Array(dockItems.length).fill(baseSize);
+    let animFrame = null;
+
+    function getCenters() {
+      return dockItems.map(item => {
+        const rect = item.getBoundingClientRect();
+        return rect.left + rect.width / 2;
+      });
+    }
+
+    function renderPhysics() {
+      let isAnimating = false;
+      const centers = getCenters();
+
+      for (let i = 0; i < dockItems.length; i++) {
+        if (mouseX !== null) {
+          const dist = Math.abs(mouseX - centers[i]);
+          if (dist < radius) {
+            const factor = Math.cos((dist / radius) * (Math.PI / 2));
+            targetSizes[i] = baseSize + (maxSize - baseSize) * Math.pow(factor, 1.5);
+          } else {
+            targetSizes[i] = baseSize;
+          }
+        } else {
+          targetSizes[i] = baseSize;
+        }
+
+        // Spring damping lerp
+        currentSizes[i] += (targetSizes[i] - currentSizes[i]) * 0.24;
+
+        if (Math.abs(currentSizes[i] - targetSizes[i]) > 0.1 || targetSizes[i] !== baseSize) {
+          isAnimating = true;
+        } else {
+          currentSizes[i] = targetSizes[i];
+        }
+
+        dockItems[i].style.width = `${currentSizes[i].toFixed(1)}px`;
+        dockItems[i].style.height = `${currentSizes[i].toFixed(1)}px`;
+      }
+
+      if (isAnimating || mouseX !== null) {
+        animFrame = requestAnimationFrame(renderPhysics);
+      } else {
+        animFrame = null;
+      }
+    }
+
+    function startPhysics() {
+      if (!animFrame) {
+        animFrame = requestAnimationFrame(renderPhysics);
+      }
+    }
+
+    if (window.matchMedia('(hover: hover)').matches) {
+      dock.addEventListener('mouseenter', (e) => {
+        mouseX = e.clientX;
+        startPhysics();
+      }, { passive: true });
+
+      dock.addEventListener('mousemove', (e) => {
+        mouseX = e.clientX;
+        startPhysics();
+      }, { passive: true });
+
+      dock.addEventListener('mouseleave', () => {
+        mouseX = null;
+        startPhysics();
+      }, { passive: true });
+    }
 
     // Scroll to Top Button
     const topBtn = document.getElementById('dock-item-top');
