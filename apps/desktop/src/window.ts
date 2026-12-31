@@ -1,7 +1,8 @@
-import { app, BrowserWindow, IpcMainInvokeEvent, session, shell } from 'electron';
+import { app, BrowserWindow, IpcMainInvokeEvent, screen, session, shell } from 'electron';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { isAppUrl, toSafeExternalUrl } from './validators';
+import { MIN_HEIGHT, MIN_WIDTH, readWindowState, resolveWindowBounds, trackWindowState } from './window-state';
 
 const DEV_URL = 'http://localhost:5173';
 // electron-builder copies packages/ui/dist to ui/dist, next to this package's dist
@@ -12,11 +13,17 @@ function getAppUrl(): string {
 }
 
 export function createWindow(): BrowserWindow {
+  const stateFile = path.join(app.getPath('userData'), 'window-state.json');
+  const state = readWindowState(stateFile);
+  const primary = screen.getPrimaryDisplay();
+  const displays = [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)];
   const window = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    backgroundColor: '#0F0F11', // Dark background to match Raycast/Linear theme
+    ...resolveWindowBounds(state, displays.map((display) => display.workArea)),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    backgroundColor: '#dcdcdc',
     titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 24, y: 24 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -25,8 +32,11 @@ export function createWindow(): BrowserWindow {
     },
   });
 
+  if (state?.isMaximized) window.maximize();
+  trackWindowState(window, stateFile);
+
   window.loadURL(getAppUrl()).catch((err) => console.error('[Window] Could not load the UI:', err.message));
-  if (!app.isPackaged) {
+  if (process.env.CABIN_DEVTOOLS === '1') {
     window.webContents.openDevTools();
   }
   return window;

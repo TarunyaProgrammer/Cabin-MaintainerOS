@@ -65,8 +65,14 @@ export interface InboxSection {
   items: InboxItem[];
 }
 
-/** Non-empty sections in display order; longest waiting first, batchable dependency updates last. */
-export const groupItems = (items: InboxItem[]): InboxSection[] =>
+/**
+ * Non-empty sections in display order. Inside one: starred repositories, then the longest waiting;
+ * batchable dependency updates come last.
+ */
+export const groupItems = (
+  items: InboxItem[],
+  isStarredItem: (item: InboxItem) => boolean = () => false
+): InboxSection[] =>
   SECTION_ORDER.map((action) => ({
     action,
     items: items
@@ -74,6 +80,7 @@ export const groupItems = (items: InboxItem[]): InboxSection[] =>
       .sort(
         (a, b) =>
           Number(isBatchMergeable(a)) - Number(isBatchMergeable(b)) ||
+          Number(isStarredItem(b)) - Number(isStarredItem(a)) ||
           Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
           itemKey(a).localeCompare(itemKey(b))
       ),

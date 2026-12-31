@@ -45,7 +45,7 @@ export const MergeDialog: React.FC<MergeDialogProps> = ({ items, onConfirm, onCl
             type="button"
             onClick={confirm}
             disabled={blocked}
-            className="ui-button-primary ui-focus disabled:bg-slate-200 disabled:text-slate-600 disabled:shadow-none disabled:cursor-not-allowed"
+            className="ui-button-primary ui-focus"
           >
             {single ? 'Merge pull request' : `Merge ${items.length} updates`}
           </button>
@@ -80,7 +80,7 @@ export const MergeDialog: React.FC<MergeDialogProps> = ({ items, onConfirm, onCl
                 value={option}
                 checked={method === option}
                 onChange={() => setMethod(option)}
-                className="ui-focus mt-1 accent-brandGreen"
+                className="ui-focus mt-1"
               />
               <span>
                 <span className="font-medium text-slate-900">{METHOD_TEXT[option].name}</span>
@@ -116,7 +116,7 @@ export const MergeDialog: React.FC<MergeDialogProps> = ({ items, onConfirm, onCl
               type="checkbox"
               checked={withoutChecks}
               onChange={(event) => setWithoutChecks(event.target.checked)}
-              className="ui-focus h-4 w-4 accent-brandGreen"
+              className="ui-focus h-4 w-4"
             />
             Merge without checks
           </label>

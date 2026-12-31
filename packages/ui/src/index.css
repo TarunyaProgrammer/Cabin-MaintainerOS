@@ -2,109 +2,296 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  color-scheme: light;
+
+  --ink: 5 5 5;
+  --on-ink: 255 255 255;
+  --on-ink-muted: 178 178 182;
+  --canvas: 217 217 219;
+  --surface: 255 255 255;
+
+  --n-50: 246 246 247;
+  --n-100: 236 236 238;
+  --n-150: 228 228 230;
+  --n-200: 214 214 217;
+  --n-250: 200 200 204;
+  --n-300: 176 176 181;
+  --n-400: 92 92 97;
+  --n-500: 82 82 86;
+  --n-600: 68 68 72;
+  --n-650: 60 60 64;
+  --n-700: 48 48 51;
+  --n-800: 30 30 32;
+  --n-850: 24 24 26;
+  --n-900: 14 14 15;
+
+  --danger: 142 52 44;
+  --danger-line: 224 199 196;
+  --danger-soft: 245 236 234;
+  --attention: 112 80 16;
+  --attention-line: 222 208 176;
+  --attention-soft: 246 240 226;
+
+  --panel: rgb(var(--surface) / 0.72);
+  --shape-light: 255 255 255;
+  --shape-shade: 120 120 126;
+  --frame-line: rgb(var(--surface) / 0.85);
+  --shadow: 0 18px 40px -24px rgb(var(--ink) / 0.28);
+}
+
 @layer base {
-  body {
-    @apply bg-appBg text-slate-800 antialiased select-none;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  html {
+    font-size: 16px;
   }
 
-  /* Custom scrollbars for a premium clean interface */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  body {
+    @apply bg-canvas text-zinc-800 font-sans text-[13px] leading-normal antialiased select-none;
   }
-  
+
+  ::selection {
+    background: rgb(var(--ink));
+    color: rgb(var(--on-ink));
+  }
+
+  input,
+  textarea {
+    caret-color: rgb(var(--ink));
+  }
+
+  input[type='checkbox'],
+  input[type='radio'],
+  progress {
+    accent-color: rgb(var(--ink));
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
   ::-webkit-scrollbar-track {
     background: transparent;
   }
-  
+
   ::-webkit-scrollbar-thumb {
-    @apply bg-slate-200 rounded-full transition-colors duration-150;
+    background: rgb(var(--n-300) / 0.7);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
   }
-  
+
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-slate-300;
+    background: rgb(var(--n-400) / 0.7);
+    background-clip: padding-box;
+  }
+}
+
+@layer components {
+  /* Static, out-of-focus light and shadow. Gradients only, so it costs one paint. */
+  .app-canvas {
+    background:
+      radial-gradient(38% 24% at 66% 0%, rgb(var(--shape-light)) 0%, rgb(var(--shape-light) / 0.75) 42%, transparent 100%),
+      radial-gradient(9% 30% at 46% 30%, rgb(var(--shape-light) / 0.85), transparent 100%),
+      radial-gradient(30% 16% at 34% 21%, rgb(var(--shape-light) / 0.6), transparent 100%),
+      radial-gradient(6% 26% at 41% 63%, rgb(var(--shape-shade) / 0.3), transparent 100%),
+      radial-gradient(7% 34% at 57% 33%, rgb(var(--shape-shade) / 0.2), transparent 100%),
+      radial-gradient(20% 12% at 64% 100%, rgb(var(--shape-light)), transparent 100%),
+      linear-gradient(112deg, transparent 58%, rgb(var(--shape-light) / 0.65) 68%, transparent 80%),
+      linear-gradient(102deg, rgb(var(--n-250) / 0.5) 0%, transparent 34%),
+      rgb(var(--canvas));
+  }
+
+  .app-frame {
+    border: 1px solid var(--frame-line);
+  }
+
+  .ui-card,
+  .ui-panel,
+  .ui-card-indigo {
+    @apply rounded-panel border border-surface/70;
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+
+  /* One emphasised panel per region. */
+  .ui-panel-ink {
+    @apply rounded-panel bg-ink text-onInk;
+  }
+
+  /* Opaque layer above other content: menus, popovers, dialogs. */
+  .ui-popover {
+    @apply rounded-3xl border border-line bg-surface text-zinc-800;
+    box-shadow: 0 24px 60px -20px rgb(var(--ink) / 0.35);
+  }
+
+  .ui-focus {
+    @apply outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink;
+  }
+
+  .ui-focus-ink {
+    @apply outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-onInk;
+  }
+
+  .ui-dialog {
+    animation: dialog-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .ui-button-primary,
+  .ui-button-secondary,
+  .ui-button-rose,
+  .ui-button-emerald {
+    @apply rounded-full px-5 py-2.5 text-[13px] font-medium leading-5 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  }
+
+  .ui-button-primary,
+  .ui-button-emerald {
+    @apply border border-ink bg-ink text-onInk hover:bg-zinc-700 active:bg-zinc-800 disabled:border-zinc-200 disabled:bg-zinc-200 disabled:text-zinc-600;
+  }
+
+  .ui-button-secondary {
+    @apply border border-zinc-900 bg-transparent text-zinc-900 hover:bg-zinc-900/5 active:bg-zinc-900/10 disabled:border-zinc-300 disabled:text-zinc-500;
+  }
+
+  .ui-button-rose {
+    @apply border border-rose-700 bg-transparent text-rose-700 hover:bg-rose-50 disabled:border-zinc-300 disabled:text-zinc-500;
+  }
+
+  .ui-input {
+    @apply rounded-2xl border border-zinc-300 bg-surface/80 px-4 py-2.5 text-[13px] text-zinc-900 outline-none placeholder:text-zinc-500;
+    transition: border-color 0.16s ease;
+  }
+
+  .ui-input:hover {
+    @apply border-zinc-400;
+  }
+
+  .ui-input:focus-visible {
+    @apply border-ink outline outline-1 outline-ink;
+  }
+
+  /* Drawn with gradients: the content policy allows no data images. */
+  select.ui-input {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image:
+      linear-gradient(45deg, transparent 50%, rgb(var(--n-700)) 50%),
+      linear-gradient(-45deg, transparent 50%, rgb(var(--n-700)) 50%);
+    background-position: right 1.25rem center, right 1rem center;
+    background-size: 4px 4px;
+    background-repeat: no-repeat;
+  }
+
+  .ui-icon-button {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-700 outline-none transition-colors hover:bg-zinc-900/[0.07] hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink disabled:text-zinc-300 disabled:hover:bg-transparent;
+  }
+
+  /* Black circle with a thin icon, the lead of a panel header or a pill. */
+  .ui-disc {
+    @apply inline-flex shrink-0 items-center justify-center rounded-full bg-ink text-onInk;
+  }
+
+  .ui-capsule {
+    @apply rounded-full border border-zinc-600 transition-colors;
+  }
+
+  .ui-segmented {
+    @apply inline-flex items-center rounded-full bg-zinc-900/[0.05] p-0.5;
+  }
+
+  .ui-segmented > button {
+    @apply rounded-full px-3.5 py-1.5 text-[13px] leading-5 text-zinc-700 outline-none transition-colors hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink;
+  }
+
+  .ui-segmented > button[aria-pressed='true'],
+  .ui-segmented > button[aria-selected='true'] {
+    @apply bg-surface text-zinc-900;
+    box-shadow: 0 2px 8px -3px rgb(var(--ink) / 0.25);
+  }
+
+  .ui-count {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-xs leading-none tabular-nums text-onInk;
+  }
+
+  .ui-kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-zinc-300 bg-surface px-1.5 font-sans text-xs text-zinc-700;
+  }
+
+  .ui-menu-item {
+    @apply flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] text-zinc-800 outline-none hover:bg-zinc-100 focus-visible:bg-zinc-100 disabled:text-zinc-500 disabled:hover:bg-transparent;
+  }
+
+  .ui-section-title {
+    @apply text-[17px] font-normal tracking-[-0.01em] text-zinc-900;
+  }
+
+  /* Closed without a merge. */
+  .ui-hatched {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgb(var(--n-300)) 0 1.5px,
+      rgb(var(--n-100)) 1.5px 6px
+    );
+  }
+
+  .ui-skeleton {
+    @apply animate-pulse rounded-full bg-zinc-900/10 motion-reduce:animate-none;
+  }
+}
+
+/* Dashboard: two columns, then three; on a large window everything fits without scrolling the page. */
+.dashboard {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 340px 350px 330px auto;
+  grid-template-areas:
+    'timeline timeline'
+    'merged next'
+    'repos repos'
+    'people people';
+}
+
+@media (min-width: 1100px) {
+  .dashboard {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: 340px 350px auto;
+    grid-template-areas:
+      'timeline timeline timeline'
+      'merged next repos'
+      'people people people';
+  }
+}
+
+@media (min-width: 1360px) and (min-height: 820px) {
+  .dashboard {
+    height: 100%;
+    column-gap: 22px;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.02fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1.02fr) minmax(0, 1fr);
+    grid-template-areas:
+      'timeline timeline merged next'
+      'repos people people people';
   }
 }
 
 @layer utilities {
-  /* Minimal & Rounded Premium Cards */
-  .ui-card {
-    @apply bg-appSurface rounded-3xl border border-appBorder shadow-[0_8px_30px_rgb(15,23,42,0.03)];
-    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  
-  .ui-card:hover {
-    @apply shadow-[0_15px_35px_rgb(15,23,42,0.06)];
-    transform: translateY(-2px);
+  .drag {
+    -webkit-app-region: drag;
   }
 
-  /* Same surface as ui-card for large lists, without the hover lift */
-  .ui-panel {
-    @apply bg-appSurface rounded-3xl border border-appBorder shadow-[0_8px_30px_rgb(15,23,42,0.03)];
+  .no-drag,
+  .drag :is(button, a, input, select) {
+    -webkit-app-region: no-drag;
   }
 
-  .ui-focus {
-    @apply outline-none focus-visible:ring-2 focus-visible:ring-brandGreen focus-visible:ring-offset-2;
+  .scroll-fade {
+    mask-image: linear-gradient(transparent, black 8px, black calc(100% - 10px), transparent);
   }
 
-  .ui-dialog {
-    animation: dialog-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .ui-card-indigo {
-    @apply bg-brandGreenLight rounded-3xl border border-emerald-100 shadow-[0_8px_30px_rgb(16,185,129,0.02)];
-    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .ui-card-indigo:hover {
-    @apply border-emerald-200 shadow-[0_15px_35px_rgb(16,185,129,0.05)];
-    transform: translateY(-2px);
-  }
-
-  /* Minimal & Rounded Premium Buttons */
-  .ui-button-primary {
-    @apply bg-brandGreen text-white rounded-xl px-5 py-2.5 text-xs font-semibold shadow-[0_4px_12px_rgba(15,118,110,0.15)];
-    transition: all 0.2s ease;
-  }
-  .ui-button-primary:hover:not(:disabled) {
-    @apply bg-brandGreenHover shadow-[0_6px_16px_rgba(15,118,110,0.25)];
-  }
-  .ui-button-primary:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-
-  .ui-button-secondary {
-    @apply bg-appSurface text-slate-700 rounded-xl px-5 py-2.5 text-xs font-semibold border border-slate-200 shadow-sm;
-    transition: all 0.2s ease;
-  }
-  .ui-button-secondary:hover:not(:disabled) {
-    @apply bg-slate-50 border-slate-300 text-slate-900;
-  }
-
-  .ui-button-rose {
-    @apply bg-rose-600 text-white rounded-xl px-5 py-2.5 text-xs font-semibold shadow-[0_4px_12px_rgba(225,29,72,0.15)];
-    transition: all 0.2s ease;
-  }
-  .ui-button-rose:hover:not(:disabled) {
-    @apply bg-rose-700;
-  }
-
-  .ui-button-emerald {
-    @apply bg-emerald-600 text-white rounded-xl px-5 py-2.5 text-xs font-semibold shadow-[0_4px_12px_rgba(16,185,129,0.15)];
-    transition: all 0.2s ease;
-  }
-  .ui-button-emerald:hover:not(:disabled) {
-    @apply bg-emerald-700;
-  }
-
-  /* Minimal & Rounded Premium Inputs */
-  .ui-input {
-    @apply bg-appSurface text-slate-800 rounded-xl border border-slate-200 px-4 py-3 text-xs outline-none shadow-sm;
-    transition: all 0.2s ease;
-  }
-  .ui-input:focus {
-    @apply border-brandGreen ring-1 ring-brandGreen;
+  .min-w-5 {
+    min-width: 1.25rem;
   }
 }
 
@@ -116,14 +303,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
   .ui-dialog {
     animation: none;
-  }
-  .ui-button-primary,
-  .ui-button-secondary {
-    transition: none;
-  }
-  .ui-button-primary:active:not(:disabled) {
-    transform: none;
   }
 }

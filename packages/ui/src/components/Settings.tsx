@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings as SettingsIcon, Save, Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 import { useCabinStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { buildSettingsUpdate } from '../lib/settings';
 import { useAiStore } from '../ai-store';
 import { AiSettings } from './ai/AiSettings';
+import { NotificationSettings } from './NotificationSettings';
 
-const labelClass = 'text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1';
+const labelClass = 'block text-zinc-900';
 
 export const Settings: React.FC = () => {
   const { settings, loadSettings, saveSettings } = useCabinStore();
@@ -71,41 +72,33 @@ export const Settings: React.FC = () => {
       return;
     }
     const update = buildSettingsUpdate(settings, { githubToken, workspacePath, aiTool, aiToolPaths });
-    if (await save(update, 'Settings saved successfully!')) {
+    if (await save(update, 'Settings saved.')) {
       resetForm();
       if (update.aiToolPaths) useAiStore.getState().detectTools();
     }
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="space-y-1">
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-900 flex items-center gap-2">
-          <SettingsIcon className="h-5 w-5 text-zinc-500" />
-          Settings
-        </h1>
-        <p className="text-xs text-zinc-500">Configure local credentials, workspace directories, and AI tools.</p>
-      </div>
-
-      <form onSubmit={handleSave} className="ui-card p-8 space-y-6">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <form onSubmit={handleSave} className="ui-panel space-y-6 p-7">
+        <h2 className="ui-section-title">Connection and folders</h2>
         {/* GitHub PAT */}
         <div className="space-y-2">
           {showTokenInput ? (
-            <label htmlFor="github-token" className={labelClass}>GitHub Personal Access Token (PAT)</label>
+            <label htmlFor="github-token" className={labelClass}>GitHub personal access token</label>
           ) : (
-            <span className={labelClass}>GitHub Personal Access Token (PAT)</span>
+            <span className={labelClass}>GitHub personal access token</span>
           )}
 
           {hasGithubToken && (
-            <div className="flex items-center justify-between gap-3 bg-zinc-50 border border-zinc-200 rounded-xl px-4 py-2.5">
-              <span className="flex items-center gap-2 text-xs text-zinc-700">
-                <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+            <div className="flex items-center justify-between gap-3 ui-capsule px-4 py-2">
+              <span className="flex items-center gap-2 text-zinc-800">
+                <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={1.4} aria-hidden />
                 Token saved in your system keychain
               </span>
-              <div className="flex items-center gap-3 text-xs font-bold shrink-0">
+              <div className="flex items-center gap-3 shrink-0">
                 {replacing || confirmingRemove ? (
-                  <button type="button" onClick={closeTokenInput} className="text-zinc-500 hover:text-zinc-800 transition-colors">
+                  <button type="button" onClick={closeTokenInput} className="ui-focus rounded text-zinc-700 underline-offset-4 hover:underline">
                     Cancel
                   </button>
                 ) : (
@@ -113,7 +106,7 @@ export const Settings: React.FC = () => {
                     type="button"
                     disabled={!secureStorageAvailable}
                     onClick={() => setReplacing(true)}
-                    className="text-brandGreen hover:text-brandGreenHover transition-colors disabled:opacity-40"
+                    className="ui-focus rounded text-zinc-900 underline-offset-4 hover:underline disabled:text-zinc-500"
                   >
                     Replace
                   </button>
@@ -123,7 +116,7 @@ export const Settings: React.FC = () => {
                     type="button"
                     disabled={saving}
                     onClick={() => (confirmingRemove ? save({ githubToken: '' }, 'Token removed.') : setConfirmingRemove(true))}
-                    className="text-rose-600 hover:text-rose-700 transition-colors disabled:opacity-40"
+                    className="ui-focus rounded text-rose-700 underline-offset-4 hover:underline"
                   >
                     {confirmingRemove ? 'Confirm removal' : 'Remove'}
                   </button>
@@ -144,13 +137,13 @@ export const Settings: React.FC = () => {
                 spellCheck={false}
                 aria-describedby="github-token-help"
                 placeholder="ghp_..."
-                className="ui-input w-full px-4 py-3 pr-12 text-xs font-mono text-zinc-800 focus:outline-none placeholder:text-zinc-300 disabled:opacity-50"
+                className="ui-input w-full pr-12 disabled:opacity-60"
               />
               <button
                 type="button"
                 aria-label={showToken ? 'Hide token' : 'Show token'}
                 onClick={() => setShowToken(!showToken)}
-                className="absolute right-4 top-3 text-zinc-450 hover:text-zinc-700 transition-colors"
+                className="ui-icon-button absolute right-2 top-1/2 -translate-y-1/2"
               >
                 {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -158,13 +151,13 @@ export const Settings: React.FC = () => {
           )}
 
           {!secureStorageAvailable && (
-            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               A token can't be saved because your system keychain is unavailable. Cabin never stores tokens unencrypted.
               Unlock or enable the keychain, then restart Cabin.
             </p>
           )}
 
-          <p id="github-token-help" className="text-[10px] text-zinc-500 pl-1">
+          <p id="github-token-help" className="text-xs text-zinc-600">
             A classic token needs the <code>repo</code> scope. Add <code>workflow</code> only if you want to merge pull
             requests that change workflow files.
           </p>
@@ -172,7 +165,7 @@ export const Settings: React.FC = () => {
 
         {/* Workspace Path */}
         <div className="space-y-2">
-          <label htmlFor="workspace-path" className={labelClass}>Cabin Workspace Directory</label>
+          <label htmlFor="workspace-path" className={labelClass}>Workspace folder</label>
           <input
             id="workspace-path"
             type="text"
@@ -180,9 +173,9 @@ export const Settings: React.FC = () => {
             onChange={(e) => setWorkspacePath(e.target.value)}
             aria-describedby="workspace-path-help"
             placeholder="/Users/username/Cabin"
-            className="ui-input w-full px-4 py-3 text-xs font-mono text-zinc-800 focus:outline-none"
+            className="ui-input w-full"
           />
-          <p id="workspace-path-help" className="text-[10px] text-zinc-500 pl-1">
+          <p id="workspace-path-help" className="text-xs text-zinc-600">
             Local folder where git worktrees and cache files will be stored. Defaults to <code>~/Cabin</code>.
           </p>
         </div>
@@ -190,30 +183,30 @@ export const Settings: React.FC = () => {
         <AiSettings tool={aiTool} onToolChange={setAiTool} paths={aiToolPaths} onPathsChange={setAiToolPaths} />
 
         {/* Save and feedback button */}
-        <div className="flex items-center gap-3 border-t border-zinc-200 pt-4 mt-6 select-none">
+        <div className="flex items-center gap-3 border-t border-zinc-300 pt-5 select-none">
           <button
             type="submit"
             disabled={saving}
-            className="ui-button-primary flex items-center gap-2 px-5 py-2.5 text-xs font-bold shrink-0 disabled:opacity-50"
+            className="ui-button-primary shrink-0"
           >
-            <Save className="h-3.5 w-3.5" />
-            <span>Save Settings</span>
+            Save settings
           </button>
 
           {successMessage && (
-            <div role="status" className="flex items-center gap-1.5 text-xs text-emerald-700">
+            <div role="status" className="flex items-center gap-1.5 text-zinc-900">
               <ShieldCheck className="h-4 w-4" />
               <span>{successMessage}</span>
             </div>
           )}
           {saveError && (
-            <div role="alert" className="flex items-center gap-1.5 text-xs text-rose-700 select-text">
+            <div role="alert" className="flex items-center gap-1.5 text-rose-700 select-text">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>Not saved: {saveError}</span>
             </div>
           )}
         </div>
       </form>
+      <NotificationSettings />
     </div>
   );
 };

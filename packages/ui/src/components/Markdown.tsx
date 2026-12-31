@@ -10,7 +10,7 @@ const ExternalAnchor: React.FC<{ href: string; children: React.ReactNode }> = ({
     href={href}
     title={href}
     draggable={false}
-    className="text-brandGreen hover:underline"
+    className="text-zinc-900 underline underline-offset-2"
     onClick={(e) => {
       e.preventDefault();
       window.electronAPI.openExternal(href).catch(console.error);
@@ -53,16 +53,16 @@ const components: Components = {
     <blockquote className="border-l-2 border-zinc-200 pl-3 my-2 text-zinc-500">{children}</blockquote>
   ),
   pre: ({ children }) => (
-    <pre className="bg-zinc-50 border border-zinc-200 p-3 rounded-lg overflow-x-auto font-mono text-[10px] my-2 select-text [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-inherit">
+    <pre className="bg-zinc-50 border border-zinc-200 p-3 rounded-lg overflow-x-auto font-mono text-xs my-2 select-text [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-inherit">
       {children}
     </pre>
   ),
   code: ({ children }) => (
-    <code className="bg-zinc-150 px-1 py-0.5 rounded font-mono text-[10px] text-rose-600 select-text">{children}</code>
+    <code className="bg-zinc-150 px-1 py-0.5 rounded font-mono text-xs text-zinc-900 select-text">{children}</code>
   ),
   table: ({ children }) => (
     <div className="overflow-x-auto my-2">
-      <table className="border-collapse text-[11px]">{children}</table>
+      <table className="border-collapse text-xs">{children}</table>
     </div>
   ),
   th: ({ children, style }) => (
@@ -75,7 +75,7 @@ const components: Components = {
 export const Markdown: React.FC<{ children: string }> = ({ children }) => {
   if (!children) return null;
   return (
-    <div className="markdown-content select-text leading-relaxed text-zinc-700 text-xs">
+    <div className="markdown-content select-text leading-relaxed text-zinc-700 text-[13px]">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         urlTransform={(url) => safeExternalUrl(url) ?? ''}

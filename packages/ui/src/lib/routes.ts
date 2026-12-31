@@ -27,9 +27,13 @@ export const isSamePullRequest = (
   item.repoName.toLowerCase() === ref.repo.toLowerCase();
 
 const INBOX_PATH = '/inbox';
+const BACK_PATHS: readonly unknown[] = [INBOX_PATH, '/dashboard', '/history', '/queue', '/contributors'];
 
-/** Router state for links from the inbox, so the review page can lead back to it. */
+/** Router state for links to a review, so the review page can lead back to where it was opened. */
 export const fromInbox = { from: INBOX_PATH };
+export const fromDashboard = { from: '/dashboard' };
 
-export const reviewBackPath = (state: unknown): string =>
-  (state as { from?: unknown } | null)?.from === INBOX_PATH ? INBOX_PATH : '/queue';
+export const reviewBackPath = (state: unknown): string => {
+  const from = (state as { from?: unknown } | null)?.from;
+  return BACK_PATHS.includes(from) ? (from as string) : '/queue';
+};

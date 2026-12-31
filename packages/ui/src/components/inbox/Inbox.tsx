@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, KeyRound, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronRight, KeyRound } from 'lucide-react';
 import type { InboxItem, NextAction } from '@cabin/shared';
 import { useCabinStore } from '../../store';
 import { isSectionOpen, useInboxStore } from '../../inbox-store';
+import { useInboxItems, useNow } from '../../hooks';
+import { useWorkspaceStore } from '../../workspace-store';
 import {
   MAX_BATCH_MERGES,
   NO_FILTERS,
-  countNeedsMaintainer,
   filterItems,
   groupItems,
   isBatchMergeable,
@@ -17,11 +18,18 @@ import {
   pinnedKey,
   relativeAge,
   repositoriesOf,
+  repositoryName,
 } from '../../lib/inbox';
+import { isStarred } from '../../lib/repos';
+import { hasFilters } from '../../lib/views';
+import { EmptyState } from '../ui/EmptyState';
 import { ApproveCiDialog } from './ApproveCiDialog';
+import { BatchHeader } from './BatchHeader';
 import { InboxRow } from './InboxRow';
+import { InboxToolbar } from './InboxToolbar';
 import { MergeDialog } from './MergeDialog';
 import { ResultMessage } from './ResultMessage';
+import { SnoozedSection } from './SnoozedSection';
 
 const SECTION_TITLES: Record<NextAction, string> = {
   approve_ci: 'Approve CI',
@@ -35,35 +43,12 @@ const SECTION_TITLES: Record<NextAction, string> = {
 /** Holds the items as they were shown, so an action is pinned to the commits the maintainer saw. */
 type OpenDialog = { kind: 'approve'; item: InboxItem } | { kind: 'merge'; items: InboxItem[] };
 
-const useNow = (): number => {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-};
-
 const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   target.matches('input:not([type=checkbox]), textarea, select, [contenteditable]');
 
 const focusRow = (key: string) =>
   document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`)?.focus();
-
-const Notice: React.FC<{ icon: React.ElementType; title: string; detail: string; children?: React.ReactNode }> = ({
-  icon: Icon,
-  title,
-  detail,
-  children,
-}) => (
-  <div className="ui-panel mx-auto max-w-lg p-10 text-center space-y-3">
-    <Icon className="mx-auto h-9 w-9 text-brandGreen" aria-hidden />
-    <h2 className="text-base font-bold text-slate-900">{title}</h2>
-    <p className="text-[13px] leading-relaxed text-slate-600 break-words select-text">{detail}</p>
-    {children && <div className="pt-1">{children}</div>}
-  </div>
-);
 
 export const Inbox: React.FC = () => {
   const navigate = useNavigate();
@@ -72,10 +57,13 @@ export const Inbox: React.FC = () => {
   const settingsFailed = useCabinStore((state) => state.errorSource === 'settings');
   const [settingsReady, setSettingsReady] = useState(hasToken);
   const store = useInboxStore();
-  const { snapshot, refreshing, refreshError, pending, results, filters, openSections, selectedKey } = store;
+  const { snapshot, refreshing, refreshError, pending, results, filters, openSections, selectedKey, requested } = store;
+  const { items, active, snoozed, needsYou: actionable } = useInboxItems();
+  const starredRepos = useWorkspaceStore((state) => state.prefs.starredRepos);
 
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const focusAfterDialog = useRef<string | null>(null);
   const lastIndex = useRef(-1);
 
@@ -91,8 +79,14 @@ export const Inbox: React.FC = () => {
     if (settingsReady && connected) void useInboxStore.getState().refresh();
   }, [settingsReady, connected]);
 
-  const items = snapshot?.items ?? [];
-  const sections = useMemo(() => groupItems(filterItems(items, filters)), [items, filters]);
+  const sections = useMemo(
+    () => groupItems(filterItems(active, filters), (item) => isStarred({ starredRepos }, repositoryName(item))),
+    [active, filters, starredRepos]
+  );
+  const shownSnoozed = useMemo(() => {
+    const matching = new Set(filterItems(snoozed.map((entry) => entry.item), filters));
+    return snoozed.filter((entry) => matching.has(entry.item));
+  }, [snoozed, filters]);
   const visibleKeys = useMemo(
     () =>
       sections
@@ -101,8 +95,8 @@ export const Inbox: React.FC = () => {
     [sections, openSections]
   );
   const repositories = useMemo(() => repositoriesOf(items), [items]);
-  const needsYou = countNeedsMaintainer(items);
-  const filtered = Boolean(filters.repository || filters.search.trim() || filters.hideBots);
+  const needsYou = actionable.length;
+  const filtered = hasFilters(filters);
   // Rows can leave the list or move to a collapsed section; their messages must stay readable.
   const detachedResults = Object.entries(results).filter(([key]) => !visibleKeys.includes(key));
 
@@ -115,6 +109,32 @@ export const Inbox: React.FC = () => {
       if (next) focusRow(next);
     }
   }, [visibleKeys, selectedKey]);
+
+  // Another screen asked for one item: make it visible, then focus it and start its action.
+  useEffect(() => {
+    // Read from the store: it is cleared here, so a repeated effect run does nothing.
+    if (!requested || !useInboxStore.getState().requested) return;
+    store.requestItem(null);
+    const item = items.find((other) => itemKey(other) === requested.key);
+    if (!item) return;
+    if (snoozed.some((entry) => entry.item === item)) void useWorkspaceStore.getState().unsnooze(item);
+    if (filterItems([item], filters).length === 0) store.setFilters(NO_FILTERS);
+    if (!isSectionOpen({ openSections }, item.nextAction)) store.toggleSection(item.nextAction);
+    store.select(requested.key);
+    if (requested.startAction && item.nextAction === 'approve_ci') setDialog({ kind: 'approve', item });
+    else if (requested.startAction && item.nextAction === 'merge') setDialog({ kind: 'merge', items: [item] });
+    else {
+      setFocusRequest(requested.key);
+      return;
+    }
+    focusAfterDialog.current = requested.key;
+  }, [requested]);
+
+  useEffect(() => {
+    if (!focusRequest || !visibleKeys.includes(focusRequest)) return;
+    focusRow(focusRequest);
+    setFocusRequest(null);
+  }, [focusRequest, visibleKeys]);
 
   useEffect(() => {
     if (dialog || !focusAfterDialog.current) return;
@@ -191,33 +211,14 @@ export const Inbox: React.FC = () => {
     };
     return (
       <>
-        <li className="flex flex-wrap items-center gap-3 bg-brandGreenLight px-5 py-2.5">
-          <label className="flex flex-1 items-center gap-3 text-[13px] font-semibold text-slate-900 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={allChosen}
-              ref={(input) => {
-                if (input) input.indeterminate = chosen.length > 0 && !allChosen;
-              }}
-              disabled={selectable.length === 0}
-              onChange={() => setChecked(new Set(allChosen ? [] : selectable.map(pinnedKey)))}
-              aria-label="Select all dependency updates"
-              className="ui-focus h-4 w-4 shrink-0 accent-brandGreen"
-            />
-            {updates.length} dependency {updates.length === 1 ? 'update' : 'updates'} ready
-          </label>
-          {updates.length > MAX_BATCH_MERGES && (
-            <span className="text-xs text-slate-700">Up to {MAX_BATCH_MERGES} at a time</span>
-          )}
-          <button
-            type="button"
-            disabled={chosen.length === 0}
-            onClick={() => setDialog({ kind: 'merge', items: chosen })}
-            className="ui-button-primary ui-focus !px-3.5 !py-2 disabled:bg-slate-200 disabled:text-slate-600 disabled:shadow-none"
-          >
-            {chosen.length === 0 ? 'Merge selected…' : `Merge ${chosen.length} selected…`}
-          </button>
-        </li>
+        <BatchHeader
+          total={updates.length}
+          chosen={chosen.length}
+          allChosen={allChosen}
+          disabled={selectable.length === 0}
+          onToggleAll={() => setChecked(new Set(allChosen ? [] : selectable.map(pinnedKey)))}
+          onMerge={() => setDialog({ kind: 'merge', items: chosen })}
+        />
         {updates.map((item) => {
           const isChecked = chosen.includes(item);
           return row(item, {
@@ -230,25 +231,10 @@ export const Inbox: React.FC = () => {
     );
   };
 
-  const refreshButton = (label: string) => (
-    <button
-      type="button"
-      onClick={() => void store.refresh(true)}
-      aria-disabled={refreshing}
-      className={`ui-button-secondary ui-focus inline-flex items-center gap-2 !px-4 !py-2 ${refreshing ? 'opacity-70' : ''}`}
-    >
-      <RefreshCw
-        className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`}
-        aria-hidden
-      />
-      {refreshing ? 'Refreshing…' : label}
-    </button>
-  );
-
   const content = () => {
     if (settingsReady && !connected) {
       return (
-        <Notice
+        <EmptyState
           icon={KeyRound}
           title="Connect GitHub to fill your inbox"
           detail="Add a GitHub token in Settings. Cabin then lists the open pull requests on every repository you own, sorted by what they need from you."
@@ -256,26 +242,25 @@ export const Inbox: React.FC = () => {
           <button type="button" onClick={() => navigate('/settings')} className="ui-button-primary ui-focus">
             Open Settings
           </button>
-        </Notice>
+        </EmptyState>
       );
     }
 
     if (!snapshot?.fetchedAt) {
       if (refreshError && !refreshing) {
         return (
-          <Notice icon={AlertTriangle} title="Your pull requests could not be loaded" detail={refreshError}>
-            {refreshButton('Try again')}
-          </Notice>
+          <EmptyState icon={AlertTriangle} title="Your pull requests could not be loaded" detail={refreshError}>
+            <button type="button" onClick={() => void store.refresh(true)} className="ui-button-primary">
+              Try again
+            </button>
+          </EmptyState>
         );
       }
       return (
-        <div role="status" className="ui-panel divide-y divide-slate-100 overflow-hidden">
-          <p className="px-5 py-3 text-xs text-slate-600">Loading the open pull requests of your repositories…</p>
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="px-5 py-4 space-y-2 animate-pulse motion-reduce:animate-none" aria-hidden>
-              <div className="h-3 w-2/3 rounded bg-slate-200" />
-              <div className="h-3 w-1/3 rounded bg-slate-100" />
-            </div>
+        <div role="status" className="ui-panel space-y-5 p-6">
+          <p className="text-zinc-700">Loading the open pull requests of your repositories…</p>
+          {[66, 48, 58, 36].map((width) => (
+            <div key={width} className="ui-skeleton h-4" style={{ width: `${width}%` }} aria-hidden />
           ))}
         </div>
       );
@@ -284,60 +269,23 @@ export const Inbox: React.FC = () => {
     return (
       <>
         {needsYou === 0 && (
-          <Notice
-            icon={CheckCircle2}
+          <EmptyState
+            icon={Check}
             title="Nothing needs you right now"
             detail={
               items.length === 0
                 ? 'There are no open pull requests on your repositories.'
+                : active.length === 0
+                ? 'Every open pull request is snoozed.'
                 : 'Every open pull request is waiting on CI, on its contributor, or is still a draft.'
             }
           />
         )}
 
-        {items.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative min-w-[12rem] flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden />
-              <input
-                type="search"
-                value={filters.search}
-                onChange={(event) => store.setFilters({ search: event.target.value })}
-                aria-label="Search pull requests"
-                placeholder="Search title, author, label or #number"
-                className="ui-input w-full !py-2 !pl-9 placeholder:text-slate-500"
-              />
-            </div>
-            <select
-              value={filters.repository}
-              onChange={(event) => store.setFilters({ repository: event.target.value })}
-              aria-label="Repository"
-              className="ui-input max-w-[14rem] !py-2"
-            >
-              <option value="">All repositories</option>
-              {filters.repository && !repositories.includes(filters.repository) && (
-                <option value={filters.repository}>{filters.repository}</option>
-              )}
-              {repositories.map((repository) => (
-                <option key={repository} value={repository}>
-                  {repository}
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={filters.hideBots}
-                onChange={(event) => store.setFilters({ hideBots: event.target.checked })}
-                className="ui-focus h-4 w-4 accent-brandGreen"
-              />
-              Hide bots
-            </label>
-          </div>
-        )}
+        {items.length > 0 && <InboxToolbar repositories={repositories} />}
 
         {filtered && items.length > 0 && !sections.some((section) => needsMaintainer(section.action)) && needsYou > 0 && (
-          <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-700">
+          <div className="flex flex-wrap items-center gap-3 text-zinc-700">
             <p>
               {sections.length === 0
                 ? 'No pull requests match these filters.'
@@ -346,7 +294,7 @@ export const Inbox: React.FC = () => {
             <button
               type="button"
               onClick={() => store.setFilters(NO_FILTERS)}
-              className="ui-focus rounded font-semibold text-brandGreen hover:underline"
+              className="ui-focus rounded text-zinc-900 underline underline-offset-4"
             >
               Clear filters
             </button>
@@ -364,15 +312,15 @@ export const Inbox: React.FC = () => {
                   type="button"
                   aria-expanded={open}
                   onClick={() => store.toggleSection(action)}
-                  className="ui-focus flex items-center gap-2 rounded-lg px-1 text-[13px] font-bold text-slate-900 hover:text-brandGreen"
+                  className="ui-focus ui-section-title flex items-center gap-2 rounded-lg"
                 >
-                  <Chevron className="h-4 w-4 text-slate-500" aria-hidden />
+                  <Chevron className="h-4 w-4" strokeWidth={1.4} aria-hidden />
                   {SECTION_TITLES[action]}
-                  <span className="font-semibold tabular-nums text-slate-600">{sectionItems.length}</span>
+                  <span className="text-[13px] tabular-nums text-zinc-600">{sectionItems.length}</span>
                 </button>
               </h2>
               {open && (
-                <ul className="ui-panel overflow-hidden divide-y divide-slate-100">
+                <ul className="ui-panel overflow-hidden divide-y divide-zinc-200">
                   {sectionItems.filter((item) => !isBatchMergeable(item)).map((item) => row(item))}
                   {batch.length > 0 && batchRows(batch)}
                 </ul>
@@ -381,37 +329,21 @@ export const Inbox: React.FC = () => {
           );
         })}
 
-        {visibleKeys.length > 0 && (
-          <p className="text-xs text-slate-600">
-            Keyboard: <kbd className="font-mono">j</kbd> and <kbd className="font-mono">k</kbd> move,{' '}
-            <kbd className="font-mono">Enter</kbd> opens, <kbd className="font-mono">r</kbd> refreshes.
-          </p>
-        )}
+        <SnoozedSection snoozed={shownSnoozed} now={now} />
       </>
     );
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">Inbox</h1>
-          <p className="text-[13px] text-slate-600">
-            {connected && snapshot?.fetchedAt && items.length > 0
-              ? `${needsYou} of ${items.length} open pull ${items.length === 1 ? 'request' : 'requests'} ${needsYou === 1 ? 'needs' : 'need'} you`
-              : 'What needs you now, across all your repositories'}
-          </p>
-        </div>
-        {connected && snapshot?.fetchedAt && (
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-slate-600">Updated {relativeAge(snapshot.fetchedAt, now)}</span>
-            {refreshButton('Refresh')}
-          </div>
-        )}
-      </header>
+    <div className="space-y-5">
+      <p className="-mt-2 text-zinc-700">
+        {connected && snapshot?.fetchedAt && items.length > 0
+          ? `${needsYou} of ${items.length} open pull ${items.length === 1 ? 'request' : 'requests'} ${needsYou === 1 ? 'needs' : 'need'} you`
+          : 'What needs you now, across all your repositories'}
+      </p>
 
       {connected && refreshError && snapshot?.fetchedAt && (
-        <div role="alert" className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+        <div role="alert" className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
           <AlertTriangle className="mt-px h-4 w-4 shrink-0" aria-hidden />
           <p className="min-w-0 break-words select-text">
             <span className="font-semibold">This list may be out of date. It was loaded {relativeAge(snapshot.fetchedAt, now)}.</span>{' '}
@@ -421,7 +353,7 @@ export const Inbox: React.FC = () => {
       )}
 
       {connected && snapshot && snapshot.warnings.length > 0 && (
-        <details className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+        <details className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">
           <summary className="ui-focus cursor-pointer rounded font-semibold">
             This list may be incomplete: {snapshot.warnings.length}{' '}
             {snapshot.warnings.length === 1 ? 'warning' : 'warnings'}
@@ -437,13 +369,13 @@ export const Inbox: React.FC = () => {
       )}
 
       {detachedResults.length > 0 && (
-        <section aria-label="Results" className="ui-panel sticky top-0 z-10 max-h-40 overflow-y-auto !border-slate-200 px-5 py-3 space-y-2">
+        <section aria-label="Results" className="ui-panel sticky top-0 z-10 max-h-40 overflow-y-auto bg-surface px-5 py-3 space-y-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-[13px] font-bold text-slate-900">Results</h2>
+            <h2 className="ui-section-title">Results</h2>
             <button
               type="button"
               onClick={() => store.dismissResults(detachedResults.map(([key]) => key))}
-              className="ui-focus rounded text-xs font-semibold text-brandGreen hover:underline"
+              className="ui-focus rounded text-zinc-900 underline underline-offset-4"
             >
               Dismiss all
             </button>

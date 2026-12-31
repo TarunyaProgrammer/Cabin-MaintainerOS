@@ -8,8 +8,8 @@
     "preload": "src/preload.ts",
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
-    "ipc": "src/ipc/{settings,reviews,ai,github,inbox,contributors,automation,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
-    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/review-history.ts, src/window.ts, src/validators.ts",
+    "ipc": "src/ipc/{settings,reviews,ai,github,inbox,contributors,automation,workspace,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
+    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/window.ts, src/validators.ts",
     "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
   },
   "packages/ui": {
@@ -31,7 +31,7 @@
   "packages/github": {
     "type": "GitHub API Client",
     "file": "src/index.ts",
-    "modules": "src/common.ts (CI mapping, partial GraphQL errors, mapLimit), src/inbox.ts (reads), src/inbox-actions.ts (writes). Feature modules take GitHubService.client",
+    "modules": "src/common.ts (CI mapping, partial GraphQL errors, mapLimit), src/inbox.ts (reads), src/inbox-actions.ts (writes), src/workspace.ts (reads). Feature modules take GitHubService.client",
     "library": "Octokit"
   },
   "packages/git": {
@@ -82,6 +82,15 @@ Throttle: minimum 2m window unless `force=true`. Callers that arrive during a sy
 Throttle: 5m unless forced or the token changed. A part GitHub fails to return keeps its earlier data and adds a warning.
 * Claims are read from comments by `readClaimIntent()` (`claim-text.ts`). It prefers missing a phrase over a false claim; add every new phrase to its tests.
 * `assignClaim()` reads the issue again and checks that GitHub really assigned the person.
+### Workspace Overview, Preferences and Notifications
+`createWorkspaceServices` (`src/workspace-setup.ts`) builds `ctx.workspace`, `ctx.prefs` and `ctx.notifications`, and sets the menu. Types: `packages/shared/src/workspace.ts`.
+* `WorkspaceService` -> `fetchWorkspace(client, now)` -> document `workspace` -> Emit `workspace:updated`. Same 10m loop, 15m throttle.
+* The history comes from three light searches (old and open, created in 365 days, older but closed in 365 days). A range over GitHub's 1000 results is split by date; `historyTruncated` is true when that is not enough.
+* `PrefsService` owns the documents `workspace-prefs`, `snoozes` and `notes`. Nothing in them is sent to GitHub. Each preference field is validated on its own when read. Updates use `WorkspacePrefsUpdateSchema`, because the shared schema's defaults would reset omitted fields.
+* A snooze ends when its time passes or the head SHA in the inbox differs from the recorded one.
+* `NotificationService.update()` runs after a snapshot was stored. It compares the documents `inbox` and `contributors` with the ones it saw before, through the pure `diffNotifications`, and keeps the latest 200 in the document `notifications`. Ids are deterministic. `start()` must run before the first refresh.
+* The dock badge counts inbox items with `approve_ci`, `review` or `merge` that are not snoozed.
+* `src/menu.ts` has no reload role: CmdOrCtrl+R sends the command `refresh`. `CABIN_DEVTOOLS=1` opens the developer tools at start. Window bounds are kept in `window-state.json` in Electron's `userData`.
 
 ### Context Pipeline
 `ReviewPipeline.execute()` sequence:
@@ -157,6 +166,16 @@ Output: Unified JSON metadata payload.
 * `onAutomationUpdated(callback)` -> Listens to `automation:updated`.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update` (`ReviewProgressEvent`, carries the PR).
 * `onReviewLog(callback)` -> Listens to `review:log-update` (`AiLogEvent`: owner, repo, prNumber, tool, chunk). Filter by all four.
+* `getWorkspace()` / `refreshWorkspace(force?)` -> `workspace:get` / `workspace:refresh` -> `Promise<WorkspaceOverview>`
+* `getPrefs()` / `savePrefs(update)` -> `prefs:get` / `prefs:save` -> `Promise<WorkspacePrefs>` (omitted fields stay)
+* `getSnoozes()` / `snoozeItem(ref, until)` / `unsnoozeItem(ref)` -> `snooze:list` / `snooze:add` / `snooze:remove` -> `Promise<Snooze[]>`
+* `getNotes()` / `saveNote({ key, body })` -> `notes:list` / `notes:save` -> `Promise<Note[]>` (an empty body deletes the note)
+* `getNotifications()` / `markNotificationsRead(ids | 'all')` -> `notifications:list` / `notifications:read` -> `Promise<AppNotification[]>`
+* `onWorkspaceUpdated(callback)` / `onNotificationsUpdated(callback)` -> Listen to `workspace:updated` / `notifications:updated`.
+* `onCommand(callback)` -> Listens to `app:command`: `palette`, `refresh`, `settings`, `go:1`..`go:7`.
+* `onNavigate(callback)` -> Listens to `app:navigate` with an `ItemRef`. Both keep the last event that arrives before the UI subscribes.
+* `onReviewProgress(callback)` -> Listens to `review:progress-update`.
+* `onReviewLog(callback)` -> Listens to `review:log-update`.
 * `onPendingReviewsUpdated(callback)` -> Listens to `github:pending-updated`.
 * `getContributors()` / `refreshContributors(force)` -> `contributors:get` (cached) / `contributors:refresh` -> `Promise<ContributorSnapshot>`
 * `getContributorPolicy()` / `saveContributorPolicy(policy)` -> `contributors:get-policy` / `contributors:save-policy`

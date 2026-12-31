@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Zap } from 'lucide-react';
 import { useAutomationStore } from '../../automation-store';
 import { useCabinStore } from '../../store';
 import { isWaitingForDecision } from '../../lib/automation';
@@ -46,21 +45,15 @@ export const AutomationPage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div className="space-y-1">
-        <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-zinc-900">
-          <Zap className="h-5 w-5 text-zinc-500" aria-hidden />
-          Automation
-        </h1>
-        <p className="text-xs text-zinc-500">Rules suggest the routine work. You approve every comment and change.</p>
-      </div>
+    <div className="space-y-5">
+      <p className="text-zinc-600">Rules suggest the routine work. You approve every comment and change.</p>
 
       <div
         ref={tabList}
         role="tablist"
         aria-label="Automation"
         onKeyDown={onTabKey}
-        className="flex gap-1 border-b border-slate-200"
+        className="ui-segmented w-fit"
       >
         {TABS.map(({ id, name }) => (
           <button
@@ -72,9 +65,7 @@ export const AutomationPage: React.FC = () => {
             aria-controls="automation-panel"
             tabIndex={tab === id ? 0 : -1}
             onClick={() => setTab(id)}
-            className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-xs font-semibold transition-colors ${
-              tab === id ? 'border-brandGreen text-brandGreen' : 'border-transparent text-slate-500 hover:text-slate-900'
-            }`}
+            className="ui-focus whitespace-nowrap"
           >
             {name}
             {id === 'approvals' && count > 0 && ` (${count})`}

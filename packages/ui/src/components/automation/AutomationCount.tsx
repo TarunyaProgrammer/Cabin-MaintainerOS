@@ -3,7 +3,7 @@ import { useAutomationStore } from '../../automation-store';
 import { isWaitingForDecision } from '../../lib/automation';
 
 /** Lives in the sidebar, so it also keeps the store up to date. */
-export const AutomationCount: React.FC = () => {
+export const AutomationCount: React.FC<{ inverted: boolean }> = ({ inverted }) => {
   const count = useAutomationStore((state) => state.proposals.filter(isWaitingForDecision).length);
   const load = useAutomationStore((state) => state.load);
 
@@ -14,7 +14,7 @@ export const AutomationCount: React.FC = () => {
 
   if (count === 0) return null;
   return (
-    <span className="ml-auto min-w-5 rounded-full bg-brandGreen px-1.5 py-0.5 text-center text-xs font-semibold leading-none text-white">
+    <span className={`ui-count absolute -top-0.5 right-0 wide:static wide:ml-auto ${inverted ? '!bg-onInk !text-ink' : ''}`}>
       {count}
       <span className="sr-only"> waiting for approval</span>
     </span>

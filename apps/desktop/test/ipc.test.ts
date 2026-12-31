@@ -28,6 +28,8 @@ const trusted = { trusted: true };
 const submitReview = vi.fn();
 const graphql = vi.fn();
 const inbox = { refreshAfterAction: vi.fn(async () => {}) };
+const prefs = { savePrefs: vi.fn(), snooze: vi.fn(async () => []), saveNote: vi.fn() };
+const notifications = { updateBadge: vi.fn(async () => {}), markRead: vi.fn() };
 const db = {
   saveReviewSession: vi.fn(),
   updateCachedPullRequestStatus: vi.fn(),
@@ -41,6 +43,8 @@ beforeEach(() => {
     db,
     reposDir: '/repos',
     inbox,
+    prefs,
+    notifications,
     getGitHub: async () => ({ submitReview, client: { graphql } }),
     isTrustedSender: (event: any) => event === trusted,
   } as any);
@@ -96,6 +100,23 @@ it('validates inbox actions, returns refusals and refreshes the inbox afterwards
 it('derives the repository path instead of trusting the UI', async () => {
   await invoke('db:save-repository', { id: 'x', owner: 'o', name: 'r', localPath: '/etc' });
   expect(db.saveRepository.mock.calls[0][0]).toMatchObject({ id: 'o/r', localPath: '/repos/o/r' });
+});
+
+it('validates preferences, snoozes, notes and read marks', async () => {
+  const ref = { owner: 'o', repo: 'r', number: 1 };
+  await expect(invoke('prefs:save', { starredRepos: ['no-slash'] })).rejects.toThrow('Invalid');
+  await expect(invoke('snooze:add', ref, 'tomorrow')).rejects.toThrow('Invalid');
+  await expect(invoke('notes:save', { key: '../x', body: '' })).rejects.toThrow('Invalid note key');
+  await expect(invoke('notifications:read', 'some')).rejects.toThrow('Invalid');
+
+  await invoke('prefs:save', { starredRepos: ['o/r'], unknown: 1 });
+  expect(prefs.savePrefs).toHaveBeenCalledExactlyOnceWith({ starredRepos: ['o/r'] });
+  await invoke('snooze:add', ref, '2030-01-01T00:00:00.000Z');
+  expect(notifications.updateBadge).toHaveBeenCalledOnce();
+  for (const key of ['o/r.js#12', '@ann', '@dependabot[bot]']) await invoke('notes:save', { key, body: 'x' });
+  expect(prefs.saveNote).toHaveBeenCalledTimes(3);
+  await invoke('notifications:read', 'all');
+  expect(notifications.markRead).toHaveBeenCalledWith('all');
 });
 
 it('opens only safe external links', async () => {

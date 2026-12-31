@@ -37,20 +37,20 @@ export const Dialog: React.FC<DialogProps> = ({ title, onClose, footer, children
         event.preventDefault();
         onClose();
       }}
-      className="ui-dialog m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[calc(100vh-3rem)] rounded-3xl border border-slate-200 bg-appSurface p-0 text-slate-700 shadow-[0_24px_60px_rgba(15,23,42,0.2)] backdrop:bg-slate-900/40 open:flex open:flex-col overflow-hidden"
+      className="ui-dialog m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[calc(100vh-3rem)] ui-popover !rounded-panel p-0 backdrop:bg-ink/30 open:flex open:flex-col overflow-hidden"
     >
       <h2
         id={titleId}
         tabIndex={0}
         autoFocus
-        className="shrink-0 px-6 pt-5 pb-3 text-base font-bold tracking-tight text-slate-900 outline-none"
+        className="shrink-0 px-6 pt-5 pb-3 text-xl font-normal tracking-[-0.01em] text-zinc-900 outline-none"
       >
         {title}
       </h2>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 space-y-4 text-[13px] leading-relaxed select-text">
         {children}
       </div>
-      <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
+      <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4">
         {footer}
       </div>
     </dialog>

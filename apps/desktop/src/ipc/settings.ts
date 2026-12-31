@@ -12,6 +12,7 @@ export function registerSettingsHandlers(ctx: IpcContext): void {
     if (update.githubToken !== undefined) {
       ctx.sync.resetThrottle();
       ctx.inbox.resetThrottle();
+      ctx.workspace.resetThrottle();
     }
   });
 

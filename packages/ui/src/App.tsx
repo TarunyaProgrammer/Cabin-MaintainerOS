@@ -1,16 +1,17 @@
-import React from 'react';
+import React, { lazy } from 'react';
 import { HashRouter as Router, Navigate, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from './components/Layout';
-import { Inbox } from './components/inbox/Inbox';
-import { Dashboard } from './components/Dashboard';
-import { ReviewQueue } from './components/ReviewQueue';
-import { Repositories } from './components/Repositories';
-import { History } from './components/History';
-import { Settings } from './components/Settings';
-import { ReviewPage } from './components/ReviewPage';
-import { Contributors } from './components/contributors/Contributors';
-import { AutomationPage } from './components/automation/AutomationPage';
+import { Dashboard } from './components/dashboard/Dashboard';
+
+const Inbox = lazy(() => import('./components/inbox/Inbox').then((m) => ({ default: m.Inbox })));
+const ReviewQueue = lazy(() => import('./components/ReviewQueue').then((m) => ({ default: m.ReviewQueue })));
+const Repositories = lazy(() => import('./components/repos/Repositories').then((m) => ({ default: m.Repositories })));
+const Contributors = lazy(() => import('./components/contributors/Contributors').then((m) => ({ default: m.Contributors })));
+const AutomationPage = lazy(() => import('./components/automation/AutomationPage').then((m) => ({ default: m.AutomationPage })));
+const History = lazy(() => import('./components/History').then((m) => ({ default: m.History })));
+const Settings = lazy(() => import('./components/Settings').then((m) => ({ default: m.Settings })));
+const ReviewPage = lazy(() => import('./components/ReviewPage').then((m) => ({ default: m.ReviewPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,9 +28,9 @@ export const App: React.FC = () => {
       <Router>
         <Routes>
           <Route element={<Layout />}>
-            <Route path="/" element={<Navigate to="/inbox" replace />} />
-            <Route path="/inbox" element={<Inbox />} />
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/inbox" element={<Inbox />} />
             <Route path="/queue" element={<ReviewQueue />} />
             <Route path="/contributors" element={<Contributors />} />
             <Route path="/repos" element={<Repositories />} />

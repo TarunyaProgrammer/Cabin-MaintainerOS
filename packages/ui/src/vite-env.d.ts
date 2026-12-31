@@ -8,9 +8,11 @@ import {
   AiLogEvent,
   AiToolId,
   AiToolStatus,
+  AppNotification,
   InboxSnapshot,
   ItemRef,
   MergeMethod,
+  Note,
   PinnedPullRef,
   PublicSettings,
   Repository,
@@ -21,6 +23,9 @@ import {
   SavedReply,
   SettingsUpdate,
   WeeklyReport,
+  Snooze,
+  WorkspaceOverview,
+  WorkspacePrefs,
 } from '@cabin/shared';
 
 export interface ElectronAPI {
@@ -95,6 +100,23 @@ export interface ElectronAPI {
   dismissProposal: (id: string) => Promise<AutomationProposal>;
   createWeeklyReport: (input: { from: string; to: string; repositories: string[] }) => Promise<WeeklyReport>;
   onAutomationUpdated: (callback: () => void) => () => void;
+  /** Cached, no network. */
+  getWorkspace(): Promise<WorkspaceOverview>;
+  refreshWorkspace(force?: boolean): Promise<WorkspaceOverview>;
+  onWorkspaceUpdated(cb: (w: WorkspaceOverview) => void): () => void;
+  getPrefs(): Promise<WorkspacePrefs>;
+  savePrefs(update: Partial<WorkspacePrefs>): Promise<WorkspacePrefs>;
+  getSnoozes(): Promise<Snooze[]>;
+  snoozeItem(ref: ItemRef, until: string): Promise<Snooze[]>;
+  unsnoozeItem(ref: ItemRef): Promise<Snooze[]>;
+  getNotes(): Promise<Note[]>;
+  saveNote(note: { key: string; body: string }): Promise<Note[]>;
+  getNotifications(): Promise<AppNotification[]>;
+  markNotificationsRead(ids: string[] | 'all'): Promise<AppNotification[]>;
+  onNotificationsUpdated(cb: (n: AppNotification[]) => void): () => void;
+  /** 'palette', 'refresh', 'settings' or 'go:1' to 'go:7' from the app menu. */
+  onCommand(cb: (command: string) => void): () => void;
+  onNavigate(cb: (ref: ItemRef) => void): () => void;
 }
 
 declare global {

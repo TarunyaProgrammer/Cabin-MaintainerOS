@@ -18,6 +18,12 @@ export interface RowResult extends ActionResult {
   snapshotAt: string | null;
 }
 
+export interface ItemRequest {
+  key: string;
+  /** Also opens the dialog for the item's next action. */
+  startAction: boolean;
+}
+
 interface InboxStore {
   snapshot: InboxSnapshot | null;
   refreshing: boolean;
@@ -28,6 +34,8 @@ interface InboxStore {
   filters: InboxFilters;
   openSections: Partial<Record<NextAction, boolean>>;
   selectedKey: string | null;
+  /** An item another screen asked the inbox to show. */
+  requested: ItemRequest | null;
 
   applySnapshot: (snapshot: InboxSnapshot) => void;
   loadCached: () => Promise<void>;
@@ -43,6 +51,7 @@ interface InboxStore {
   setFilters: (patch: Partial<InboxFilters>) => void;
   toggleSection: (action: NextAction) => void;
   select: (key: string | null) => void;
+  requestItem: (request: ItemRequest | null) => void;
 }
 
 export const isSectionOpen = (state: Pick<InboxStore, 'openSections'>, action: NextAction): boolean =>
@@ -102,6 +111,7 @@ export const useInboxStore = create<InboxStore>((set, get) => {
     filters: NO_FILTERS,
     openSections: {},
     selectedKey: null,
+    requested: null,
 
     applySnapshot: (snapshot) => {
       const current = get().snapshot?.fetchedAt;
@@ -145,5 +155,6 @@ export const useInboxStore = create<InboxStore>((set, get) => {
     toggleSection: (action) =>
       set((state) => ({ openSections: { ...state.openSections, [action]: !isSectionOpen(state, action) } })),
     select: (selectedKey) => set({ selectedKey }),
+    requestItem: (requested) => set({ requested }),
   };
 });

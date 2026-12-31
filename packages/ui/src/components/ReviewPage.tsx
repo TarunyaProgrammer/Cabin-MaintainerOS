@@ -40,11 +40,11 @@ const PageMessage: React.FC<{ title: string; detail?: string | null; onRetry?: (
       <h3 className="text-base font-bold text-zinc-800">{title}</h3>
       {detail && <p className="text-xs text-zinc-500 leading-relaxed break-words select-text">{detail}</p>}
       <div className="flex justify-center gap-3">
-        <button onClick={() => navigate(backPath)} className="ui-button-secondary px-5 py-2.5 text-xs font-bold">
+        <button onClick={() => navigate(backPath)} className="ui-button-secondary">
           Go Back
         </button>
         {onRetry && (
-          <button onClick={onRetry} className="ui-button-primary px-5 py-2.5 text-xs font-bold">
+          <button onClick={onRetry} className="ui-button-primary">
             Try Again
           </button>
         )}
@@ -255,44 +255,42 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
   };
 
   return (
-    <div className="flex flex-col h-full space-y-6">
+    <div className="flex h-full flex-col space-y-5">
       {/* Back & Title Header */}
-      <div className="flex justify-between items-center border-b border-appBorder pb-4">
+      <div className="flex items-start justify-between gap-4 border-b border-zinc-400 pb-4">
         <div className="flex items-center gap-3">
           <button 
             onClick={() => navigate(backPath)}
-            className="p-1.5 hover:text-slate-800 text-slate-500 rounded hover:bg-slate-100 transition-colors"
+            aria-label="Back"
+            className="ui-icon-button"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
           
           <div>
-            <div className="flex items-center gap-2 text-xs text-zinc-500">
-              <span className="font-semibold">{pullRequest.repositoryId}</span>
-              <span>•</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600">
+              <span>{pullRequest.repositoryId}</span>
               <span className="font-mono">#{pullRequest.prNumber}</span>
-              <span>•</span>
-              <span className="bg-white px-1.5 py-0.5 rounded text-[10px] text-zinc-650 border border-appBorder">
-                {pullRequest.branchName} ──&gt; {pullRequest.targetBranch}
+              <span className="text-zinc-700">
+                {pullRequest.branchName} into {pullRequest.targetBranch}
               </span>
-              <span>•</span>
-              <div className="flex items-center gap-1 bg-zinc-50 px-2 py-0.5 rounded-lg border border-zinc-200">
+              <div className="flex items-center gap-1.5">
                 {pullRequest.authorAvatarUrl ? (
                   <img src={pullRequest.authorAvatarUrl} alt="" className="h-4 w-4 rounded-full border border-zinc-200" />
                 ) : (
                   <div className="h-4 w-4 rounded-full bg-zinc-200" />
                 )}
-                <span className="font-bold text-zinc-600">@{pullRequest.author}</span>
+                <span>{pullRequest.author}</span>
               </div>
             </div>
-            <h1 className="text-base font-semibold text-zinc-800 mt-1">{pullRequest.title}</h1>
+            <h2 className="mt-1 text-xl font-normal tracking-[-0.01em] text-zinc-900 break-words"><bdi>{pullRequest.title}</bdi></h2>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
           <button 
             onClick={() => window.electronAPI.openExternal(`https://github.com/${pullRequest.repoOwner}/${pullRequest.repoName}/pull/${pullRequest.prNumber}`)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold bg-white border border-appBorder hover:bg-zinc-50 transition-colors text-zinc-600 shadow-sm"
+            className="ui-button-secondary flex items-center gap-2 !px-4 !py-1.5"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>GitHub</span>
@@ -301,7 +299,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
           {localPath && (
             <button 
               onClick={() => openLocalFolder(pullRequest.repoOwner, pullRequest.repoName)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold bg-white border border-appBorder hover:bg-zinc-50 transition-colors text-zinc-600 shadow-sm"
+              className="ui-button-secondary flex items-center gap-2 !px-4 !py-1.5"
             >
               <FolderOpen className="h-3.5 w-3.5" />
               <span>Open Folder</span>
@@ -311,22 +309,19 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
       </div>
 
       {/* Main Review Workspace Layout: Left (Context), Center (Findings/Logs), Right (Actions) */}
-      <div className="flex-1 grid grid-cols-12 gap-6 overflow-hidden min-h-0">
+      <div className="grid min-h-[480px] flex-1 grid-cols-12 gap-5">
         
         {/* LEFT COLUMN: Check & Context Panels (4 cols) */}
-        <div className="col-span-4 flex flex-col ui-card p-4 min-h-0">
-          <div className="flex bg-zinc-100 p-1 rounded-xl text-xs font-semibold select-none border border-zinc-200/50 mb-4">
+        <div className="col-span-4 flex min-h-0 flex-col ui-card p-5">
+          <div className="ui-segmented mb-4 !flex">
             {(['checks', 'discussion', 'context'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveLeftTab(tab)}
-                className={`flex-1 py-2 text-center rounded-lg hover:text-zinc-900 transition-all ${
-                  activeLeftTab === tab 
-                    ? 'bg-white text-zinc-900 shadow-sm border border-zinc-200/80' 
-                    : 'text-zinc-500'
-                }`}
+                aria-pressed={activeLeftTab === tab}
+                className="min-w-0 flex-1 truncate !px-2"
               >
-                {tab === 'checks' ? 'CI & Checks' : tab === 'discussion' ? 'Discussions' : 'Repo Context'}
+                {tab === 'checks' ? 'Checks' : tab === 'discussion' ? 'Discussion' : 'Context'}
               </button>
             ))}
           </div>
@@ -334,25 +329,25 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
           <div className="flex-1 overflow-y-auto space-y-4 pr-1">
             {activeLeftTab === 'checks' && (
               <div className="space-y-4">
-                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Status Verification</h3>
-                <div className="space-y-3 bg-zinc-50 border border-zinc-200/50 p-4 rounded-2xl">
+                <h3 className="text-[15px] text-zinc-900">Status</h3>
+                <div className="space-y-3">
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-zinc-500">CI Suite Status</span>
-                    <span className="flex items-center gap-1.5 text-zinc-700 uppercase font-semibold">
+                    <span className="flex items-center gap-1.5 text-zinc-900 capitalize">
                       {renderStatusIcon(pullRequest.ciStatus)}
                       {pullRequest.ciStatus}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-zinc-500">Mergeability (Conflicts)</span>
-                    <span className="flex items-center gap-1.5 text-zinc-700 uppercase font-semibold">
+                    <span className="flex items-center gap-1.5 text-zinc-900 capitalize">
                       {renderStatusIcon(pullRequest.mergeConflictStatus)}
                       {{ passed: 'Mergeable', failed: 'Conflict', pending: 'Checking', unknown: 'Unknown' }[pullRequest.mergeConflictStatus]}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-zinc-500">DCO Sign-off Status</span>
-                    <span className="flex items-center gap-1.5 text-zinc-700 uppercase font-semibold">
+                    <span className="flex items-center gap-1.5 text-zinc-900 capitalize">
                       {renderStatusIcon(pullRequest.dcoStatus)}
                       {pullRequest.dcoStatus}
                     </span>
@@ -365,8 +360,8 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                   if (ciDetails.length === 0) return null;
 
                   return (
-                    <div className="mt-4 pt-4 border-t border-zinc-200 space-y-2 select-none animate-fadeIn">
-                      <h4 className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider pl-1">CI Check Details</h4>
+                    <div className="mt-4 pt-4 border-t border-zinc-200 space-y-2 select-none">
+                      <h4 className="text-[13px] text-zinc-900">Check runs</h4>
                       <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                         {ciDetails.map((detail: any, index: number) => {
                           const isFailed = detail.conclusion === 'failure' || detail.conclusion === 'timed_out' || detail.conclusion === 'action_required' || detail.status === 'failure' || detail.status === 'error';
@@ -378,17 +373,17 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                 {isFailed ? (
                                   <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
                                 ) : isPending ? (
-                                  <Clock className="h-4 w-4 text-amber-500 shrink-0 animate-pulse" />
+                                  <Clock className="h-4 w-4 text-amber-500 shrink-0" />
                                 ) : (
                                   <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                                 )}
-                                <span className="font-mono text-[11px] text-zinc-700 truncate" title={detail.name}>
+                                <span className="font-mono text-xs text-zinc-700 truncate" title={detail.name}>
                                   {detail.name}
                                 </span>
                               </div>
                               
                               <div className="flex items-center gap-3 shrink-0">
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md font-mono ${
+                                <span className={`text-xs font-bold px-2 py-0.5 rounded-md font-mono ${
                                   isFailed ? 'bg-rose-50 text-rose-700 border border-rose-100' :
                                   isPending ? 'bg-amber-50 text-amber-700 border border-amber-100' :
                                   'bg-emerald-50 text-emerald-700 border border-emerald-100'
@@ -416,8 +411,8 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
 
                 {workerLogs.length > 0 && (
                   <div className="space-y-2">
-                    <h4 className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider pl-1">Executed Pipeline Logs</h4>
-                    <div className="space-y-2 font-mono text-[10px] text-slate-600 bg-slate-50 p-3.5 border border-slate-200 rounded-xl">
+                    <h4 className="text-[13px] text-zinc-900">Preparation steps</h4>
+                    <div className="space-y-2 font-mono text-xs text-slate-600 bg-slate-50 p-3.5 border border-slate-200 rounded-xl">
                       {workerLogs.map((log) => (
                         <div key={log.workerName} className="flex justify-between border-b border-zinc-150 pb-1 last:border-0 last:pb-0">
                           <span>{log.workerName}</span>
@@ -434,7 +429,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
             
             {activeLeftTab === 'discussion' && (
               <div className="space-y-4">
-                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Comment Thread Synthesis</h3>
+                <h3 className="text-[15px] text-zinc-900">Discussion so far</h3>
                 {discussionSummary ? (
                   <div className="space-y-4 text-xs text-zinc-700 select-text">
                     <div className="bg-zinc-50 border border-zinc-200/50 p-4 rounded-2xl">
@@ -444,7 +439,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     {/* Reviewers decisions */}
                     {discussionSummary.reviewsList && discussionSummary.reviewsList.length > 0 && (
                       <div className="space-y-2">
-                        <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider pl-1 block">Reviewer Decisions:</span>
+                        <span className="text-[13px] text-zinc-900 block">Reviewer Decisions:</span>
                         <div className="space-y-2.5">
                           {discussionSummary.reviewsList.map((rev, i) => {
                             const isApproved = rev.state === 'APPROVED';
@@ -468,12 +463,12 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                             }
 
                             return (
-                              <div key={i} className="flex flex-col bg-white border border-zinc-200/80 rounded-2xl shadow-sm overflow-hidden animate-fadeIn">
-                                <div className="bg-zinc-55 border-b border-zinc-100 px-4 py-2 flex items-center justify-between text-[11px] font-bold text-zinc-650 select-none">
+                              <div key={i} className="flex flex-col bg-white border border-zinc-200/80 rounded-2xl overflow-hidden">
+                                <div className="bg-zinc-55 border-b border-zinc-100 px-4 py-2 flex items-center justify-between text-xs font-bold text-zinc-650 select-none">
                                   <span className="flex items-center gap-1.5">
                                     <span className="text-zinc-600 font-semibold bg-zinc-100 px-2 py-0.5 rounded-md border border-zinc-200">@{rev.reviewer}</span>
                                   </span>
-                                  <span className={`px-2.5 py-0.5 rounded-md border font-bold uppercase tracking-wider text-[9px] ${badgeColor}`}>
+                                  <span className={`px-2.5 py-0.5 rounded-md border font-bold text-xs ${badgeColor}`}>
                                     {stateLabel}
                                   </span>
                                 </div>
@@ -491,20 +486,20 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     
                     {discussionSummary.requestedChanges.length > 0 && (
                       <div className="space-y-2">
-                        <span className="text-[11px] font-bold text-rose-600 uppercase tracking-wider pl-1 block">Changes Requested:</span>
+                        <span className="text-xs font-bold text-rose-600 pl-1 block">Changes Requested:</span>
                         <ul className="space-y-3">
                           {discussionSummary.requestedChanges.map((change, i) => {
                             const match = change.match(/^Review by ([^:]+):\s*([\s\S]*)$/);
                             const author = match ? match[1] : 'Unknown';
                             const content = match ? match[2] : change;
                             return (
-                              <li key={i} className="bg-white border border-zinc-200/80 rounded-2xl shadow-sm overflow-hidden animate-fadeIn">
-                                <div className="bg-zinc-50 border-b border-zinc-100 px-4 py-2.5 flex items-center justify-between text-[11px] font-bold text-zinc-600 select-none">
+                              <li key={i} className="bg-white border border-zinc-200/80 rounded-2xl overflow-hidden">
+                                <div className="bg-zinc-50 border-b border-zinc-100 px-4 py-2.5 flex items-center justify-between text-xs font-bold text-zinc-600 select-none">
                                   <span className="flex items-center gap-1.5">
                                     <span className="text-zinc-400 font-medium">Review by</span>
                                     <span className="text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">@{author}</span>
                                   </span>
-                                  <span className="text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-md border border-rose-100 font-bold uppercase tracking-wider text-[9px]">
+                                  <span className="text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-md border border-rose-100 font-bold text-xs">
                                     Changes Requested
                                   </span>
                                 </div>
@@ -520,7 +515,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
 
                     {discussionSummary.questions.length > 0 && (
                       <div className="space-y-2">
-                        <span className="text-[11px] font-bold text-amber-600 uppercase tracking-wider pl-1 block">Questions in Threads:</span>
+                        <span className="text-xs font-bold text-amber-600 pl-1 block">Questions in Threads:</span>
                         <ul className="space-y-3">
                           {discussionSummary.questions.map((q, i) => {
                             const match = q.match(/^([^:]+):\s*([\s\S]*)$/);
@@ -528,13 +523,13 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                             const content = match ? match[2] : q;
                             const cleanContent = content.startsWith('"') && content.endsWith('"') ? content.slice(1, -1) : content;
                             return (
-                              <li key={i} className="bg-white border border-zinc-200/80 rounded-2xl shadow-sm overflow-hidden animate-fadeIn">
-                                <div className="bg-zinc-50 border-b border-zinc-100 px-4 py-2.5 flex items-center justify-between text-[11px] font-bold text-zinc-600 select-none">
+                              <li key={i} className="bg-white border border-zinc-200/80 rounded-2xl overflow-hidden">
+                                <div className="bg-zinc-50 border-b border-zinc-100 px-4 py-2.5 flex items-center justify-between text-xs font-bold text-zinc-600 select-none">
                                   <span className="flex items-center gap-1.5">
                                     <span className="text-zinc-400 font-medium">Question by</span>
                                     <span className="text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">@{author}</span>
                                   </span>
-                                  <span className="text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-100 font-bold uppercase tracking-wider text-[9px]">
+                                  <span className="text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-100 font-bold text-xs">
                                     Question Asked
                                   </span>
                                 </div>
@@ -549,7 +544,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-zinc-500 italic pl-1">Run preparation to summarize discussions.</p>
+                  <p className="text-xs text-zinc-500 pl-1">Run preparation to summarize discussions.</p>
                 )}
               </div>
             )}
@@ -558,27 +553,27 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               <div className="space-y-5">
                 {/* PR Title & Description Scope */}
                 <div className="space-y-3">
-                  <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">PR Scope & Details</h3>
+                  <h3 className="text-[15px] text-zinc-900">Pull request</h3>
                   <div className="bg-slate-50 border border-slate-200/50 p-5 rounded-2xl space-y-3">
                     <div className="text-xs font-bold text-zinc-800">
-                      <span className="text-slate-400 uppercase font-mono tracking-wide">PR Title:</span>
+                      <span className="text-slate-400">PR Title:</span>
                       <p className="mt-1 text-sm font-bold text-slate-700">{pullRequest.title}</p>
                     </div>
                     <div className="text-xs font-bold text-zinc-800 border-t border-zinc-200/60 pt-3">
-                      <span className="text-slate-400 uppercase font-mono tracking-wide">PR Description:</span>
+                      <span className="text-slate-400">PR Description:</span>
                       {pullRequest.description ? (
                         <div className="mt-2 bg-white p-3.5 border border-zinc-200 rounded-xl max-h-[350px] overflow-y-auto">
                           <Markdown>{pullRequest.description}</Markdown>
                         </div>
                       ) : (
-                        <p className="mt-1 text-xs text-zinc-400 italic font-medium">No description provided for this pull request.</p>
+                        <p className="mt-1 text-xs text-zinc-400 font-medium">No description provided for this pull request.</p>
                       )}
                     </div>
                   </div>
                 </div>
 
                 <div className="border-t border-zinc-200/60 pt-4 space-y-3">
-                  <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Onboarding Context</h3>
+                  <h3 className="text-[15px] text-zinc-900">Repository guidelines</h3>
                   {repositoryContext ? (
                     <div className="space-y-3 text-xs text-zinc-700">
                       {repositoryContext.repoRules.length > 0 && (
@@ -594,14 +589,14 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     {repositoryContext.prTemplate && (
                       <div className="space-y-1.5">
                         <span className="font-bold text-slate-500 pl-1">PR Template:</span>
-                        <pre className="text-[10px] bg-zinc-50 p-3 rounded-xl border border-zinc-200 overflow-x-auto text-zinc-500 font-mono">
+                        <pre className="text-xs bg-zinc-50 p-3 rounded-xl border border-zinc-200 overflow-x-auto text-zinc-500 font-mono">
                            {repositoryContext.prTemplate}
                         </pre>
                       </div>
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-zinc-500 italic pl-1">Run preparation to gather workspace guidelines.</p>
+                  <p className="text-xs text-zinc-500 pl-1">Run preparation to gather workspace guidelines.</p>
                 )}
                 </div>
               </div>
@@ -610,9 +605,9 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
         </div>
 
         {/* CENTER COLUMN: AI findings / logs console (5 cols) */}
-        <div className="col-span-5 flex flex-col ui-card p-4 min-h-0">
-          <div className="flex items-center justify-between bg-zinc-50 border border-zinc-200/60 px-4 py-3 rounded-xl mb-4 select-none">
-            <span className="text-xs font-bold text-zinc-700">Review Findings Report</span>
+        <div className="col-span-5 flex min-h-0 flex-col ui-card p-5">
+          <div className="mb-4 flex items-center justify-between select-none">
+            <h3 className="ui-section-title">Findings</h3>
           </div>
 
           <div className="flex-1 overflow-y-auto space-y-5 pr-1">
@@ -633,22 +628,22 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                 <AlertTriangle className="h-10 w-10 text-amber-500" />
                 <p className="text-xs font-bold text-zinc-800">Local workspace not prepared</p>
                 {pipelineProgress?.status === 'failed' && (
-                  <p role="alert" className="text-[11px] text-rose-700 leading-relaxed break-words select-text">
+                  <p role="alert" className="text-xs text-rose-700 leading-relaxed break-words select-text">
                     Preparation failed: {pipelineProgress.stepName}
                   </p>
                 )}
-                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                <p className="text-xs text-zinc-500 leading-relaxed">
                   Before we can analyze the code, we must fetch the branch and run our diagnostic checks.
                 </p>
                 <div className="flex flex-col items-center">
                   <button 
                     onClick={prepareActiveReview}
-                    className="ui-button-primary flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold"
+                    className="ui-button-primary flex items-center gap-1.5"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
                     <span>Prepare Review Workspace</span>
                   </button>
-                  <p className="text-[9px] text-zinc-400 mt-2 text-center max-w-[260px] leading-normal">
+                  <p className="text-xs text-zinc-400 mt-2 text-center max-w-[260px] leading-normal">
                     Clones the repository locally (if not cached), fetches latest commits, and checks out the specific PR branch for inspection.
                   </p>
                 </div>
@@ -670,9 +665,9 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
         </div>
 
         {/* RIGHT COLUMN: Review Chores & Actions Sidebar (3 cols) */}
-        <div className="col-span-3 flex flex-col justify-between ui-card p-5 select-none">
+        <div className="col-span-3 flex min-h-0 flex-col justify-between overflow-y-auto ui-card p-5 select-none">
           <div className="space-y-4">
-            <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Maintainer Chores</h3>
+            <h3 className="text-[15px] text-zinc-900">Ask the author</h3>
             
             {localPath && (() => {
               const dcoRequested = localStorage.getItem(`cabin:dco-requested:${pullRequest.id}`) === 'true';
@@ -690,13 +685,13 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       <div className="flex items-center justify-between">
                         <div className="font-bold text-zinc-700">Request DCO Signature</div>
                         {dcoRequested && (
-                          <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100 animate-fadeIn">
+                          <span className="flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
                             <CheckCircle2 className="h-3 w-3" />
                             <span>Requested</span>
                           </span>
                         )}
                       </div>
-                      <p className="text-[10px] text-zinc-500 mt-1.5 leading-normal">
+                      <p className="text-xs text-zinc-500 mt-1.5 leading-normal">
                         Ask the author to sign commits using standard Developer Certificate of Origin (DCO) format (`git commit -s`).
                       </p>
                     </button>
@@ -713,13 +708,13 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       <div className="flex items-center justify-between">
                         <div className="font-bold text-zinc-700">Request Rebase / Conflicts</div>
                         {rebaseRequested && (
-                          <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100 animate-fadeIn">
+                          <span className="flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
                             <CheckCircle2 className="h-3 w-3" />
                             <span>Requested</span>
                           </span>
                         )}
                       </div>
-                      <p className="text-[10px] text-zinc-500 mt-1.5 leading-normal">
+                      <p className="text-xs text-zinc-500 mt-1.5 leading-normal">
                         Notify the developer about branch conflicts and request a clean rebase onto the target branch.
                       </p>
                     </button>
@@ -729,19 +724,19 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
             })()}
           </div>
 
-          {/* Labels & Assignees Widget */}
+          {/* Labels and assignees Widget */}
           <div className="space-y-4 border-t border-zinc-200 pt-4 mt-5">
-            <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Labels & Assignees</h3>
+            <h3 className="text-[15px] text-zinc-900">Labels and assignees</h3>
             {metadataError && (
-              <p role="alert" className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 break-words select-text">
+              <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 break-words select-text">
                 Not changed: {metadataError}
               </p>
             )}
             
             {/* Labels */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-[11px] text-zinc-500 font-semibold pl-1">
-                <span>LABELS</span>
+              <div className="flex items-center justify-between text-xs text-zinc-500 font-semibold pl-1">
+                <span>Labels</span>
                 <select
                   aria-label="Add label"
                   value=""
@@ -750,7 +745,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       changeMetadata(addLabels([e.target.value]));
                     }
                   }}
-                  className="text-[10px] text-brandGreen font-bold bg-transparent outline-none border-none cursor-pointer max-w-[120px]"
+                  className="ui-focus max-w-[120px] cursor-pointer rounded border-none bg-transparent text-xs text-zinc-900"
                 >
                   <option value="" disabled>+ Add Label</option>
                   {allLabels
@@ -763,17 +758,17 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               </div>
               <div className="flex flex-wrap gap-1.5 min-h-[24px]">
                 {pullRequest.labels.length === 0 ? (
-                  <span className="text-[10px] text-zinc-400 italic pl-1">No labels assigned</span>
+                  <span className="text-xs text-zinc-400 pl-1">No labels assigned</span>
                 ) : (
                   pullRequest.labels.map(label => (
                     <span 
                       key={label}
-                      className="inline-flex items-center gap-1 bg-slate-50 text-slate-650 px-2 py-0.5 rounded-full text-[9px] font-semibold border border-slate-200"
+                      className="inline-flex items-center gap-1 bg-slate-50 text-slate-650 px-2 py-0.5 rounded-full text-xs font-semibold border border-slate-200"
                     >
                       {label}
                       <button 
                         onClick={() => changeMetadata(removeLabel(label))}
-                        className="text-[10px] text-slate-400 hover:text-slate-600 font-bold ml-0.5"
+                        className="text-xs text-slate-400 hover:text-slate-600 font-bold ml-0.5"
                         title="Remove label"
                       >
                         ×
@@ -786,8 +781,8 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
 
             {/* Assignees */}
             <div className="space-y-2 mt-3">
-              <div className="flex items-center justify-between text-[11px] text-zinc-500 font-semibold pl-1">
-                <span>ASSIGNEES</span>
+              <div className="flex items-center justify-between text-xs text-zinc-500 font-semibold pl-1">
+                <span>Assignees</span>
                 <select
                   aria-label="Assign user"
                   value=""
@@ -796,7 +791,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       changeMetadata(addAssignees([e.target.value]));
                     }
                   }}
-                  className="text-[10px] text-brandGreen font-bold bg-transparent outline-none border-none cursor-pointer max-w-[120px]"
+                  className="ui-focus max-w-[120px] cursor-pointer rounded border-none bg-transparent text-xs text-zinc-900"
                 >
                   <option value="" disabled>+ Assign User</option>
                   {pullRequest.author && !pullRequest.assignees?.includes(pullRequest.author) && (
@@ -812,17 +807,17 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               </div>
               <div className="flex flex-wrap gap-1.5 min-h-[24px]">
                 {(!pullRequest.assignees || pullRequest.assignees.length === 0) ? (
-                  <span className="text-[10px] text-zinc-400 italic pl-1">No assignees</span>
+                  <span className="text-xs text-zinc-400 pl-1">No assignees</span>
                 ) : (
                   pullRequest.assignees.map(user => (
                     <span 
                       key={user}
-                      className="inline-flex items-center gap-1 bg-brandGreenLight text-brandGreen px-2.5 py-0.5 rounded-full text-[9px] font-bold border border-emerald-100"
+                      className="inline-flex items-center gap-1 bg-brandGreenLight text-brandGreen px-2.5 py-0.5 rounded-full text-xs font-bold border border-emerald-100"
                     >
                       @{user}
                       <button 
                         onClick={() => changeMetadata(removeAssignees([user]))}
-                        className="text-[10px] text-brandGreen hover:text-brandGreenHover font-bold ml-0.5"
+                        className="text-xs text-brandGreen hover:text-brandGreenHover font-bold ml-0.5"
                         title="Remove assignee"
                       >
                         ×
@@ -835,7 +830,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
           </div>
 
           <div className="space-y-3 border-t border-zinc-200 pt-4 mt-5">
-            <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Review Decision</h3>
+            <h3 className="text-[15px] text-zinc-900">Decision</h3>
             
             {(() => {
               // History is written only after GitHub accepted the review.
@@ -851,18 +846,18 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       <button
                         disabled={!localPath || pipelineRunning}
                         onClick={() => openDecision('APPROVE', APPROVE_DRAFT)}
-                        className="ui-button-emerald flex-1 py-2.5 text-xs font-bold disabled:opacity-30"
+                        className="ui-button-emerald flex-1"
                       >
                         Approve PR
                       </button>
                       {isApproved && (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-2 rounded-lg border border-emerald-100 animate-fadeIn shrink-0">
+                        <span className="flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-2 rounded-lg border border-emerald-100 shrink-0">
                           <CheckCircle2 className="h-3 w-3" />
                           <span>Selected</span>
                         </span>
                       )}
                     </div>
-                    <p className="text-[9px] text-zinc-500 px-1 leading-normal">
+                    <p className="text-xs text-zinc-500 px-1 leading-normal">
                       Submits an official LGTM review approval. This signals to GitHub that the PR is ready to merge.
                     </p>
                   </div>
@@ -872,18 +867,18 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       <button
                         disabled={!localPath || pipelineRunning}
                         onClick={() => openDecision('REQUEST_CHANGES', aiReviewDraft || REQUEST_CHANGES_DRAFT)}
-                        className="ui-button-rose flex-1 py-2.5 text-xs font-bold disabled:opacity-30"
+                        className="ui-button-rose flex-1"
                       >
                         Request Changes
                       </button>
                       {isChangesRequested && (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-2 rounded-lg border border-rose-100 animate-fadeIn shrink-0">
+                        <span className="flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 px-2 py-2 rounded-lg border border-rose-100 shrink-0">
                           <CheckCircle2 className="h-3 w-3" />
                           <span>Selected</span>
                         </span>
                       )}
                     </div>
-                    <p className="text-[9px] text-zinc-500 px-1 leading-normal">
+                    <p className="text-xs text-zinc-500 px-1 leading-normal">
                       Blocks the PR from being merged and submits specific modification request feedback.
                     </p>
                   </div>
@@ -893,18 +888,18 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       <button
                         disabled={!localPath || pipelineRunning}
                         onClick={() => openDecision('COMMENT', '')}
-                        className="ui-button-secondary flex-1 py-2.5 text-xs font-bold disabled:opacity-30"
+                        className="ui-button-secondary flex-1"
                       >
                         Submit Comment
                       </button>
                       {isCommented && (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-zinc-650 bg-zinc-50 px-2 py-2 rounded-lg border border-zinc-200/50 animate-fadeIn shrink-0">
+                        <span className="flex items-center gap-1 text-xs font-bold text-zinc-650 bg-zinc-50 px-2 py-2 rounded-lg border border-zinc-200/50 shrink-0">
                           <CheckCircle2 className="h-3 w-3" />
                           <span>Selected</span>
                         </span>
                       )}
                     </div>
-                    <p className="text-[9px] text-zinc-500 px-1 leading-normal">
+                    <p className="text-xs text-zinc-500 px-1 leading-normal">
                       Submits general observations/questions without blocking or approving the PR.
                     </p>
                   </div>
@@ -914,18 +909,18 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       <button
                         disabled={pipelineRunning}
                         onClick={() => openDecision('RESOLVE_LOCALLY', '')}
-                        className="ui-button-secondary bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700 flex-1 py-2.5 text-xs font-bold"
+                        className="ui-button-secondary flex-1"
                       >
                         Mark Completed Locally
                       </button>
                       {isResolvedLocally && (
-                        <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-2 rounded-lg border border-indigo-100 animate-fadeIn shrink-0">
+                        <span className="flex items-center gap-1 text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-2 rounded-lg border border-indigo-100 shrink-0">
                           <CheckCircle2 className="h-3 w-3" />
                           <span>Resolved</span>
                         </span>
                       )}
                     </div>
-                    <p className="text-[9px] text-zinc-500 px-1 leading-normal">
+                    <p className="text-xs text-zinc-500 px-1 leading-normal">
                       Saves to local History and removes this PR from your queue without calling GitHub API.
                     </p>
                   </div>
@@ -939,7 +934,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
       {/* DECISION ACTION DIALOG MODAL */}
       <AnimatePresence>
         {showDecisionModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30">
             <motion.div 
               initial={{ scale: 0.93, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -947,10 +942,10 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               role="dialog"
               aria-modal="true"
               aria-labelledby="decision-title"
-              className="ui-card w-[755px] max-h-[85vh] p-6 flex flex-col space-y-4"
+              className="ui-popover !rounded-panel flex max-h-[85vh] w-[min(755px,calc(100vw-2rem))] flex-col space-y-4 p-6"
             >
               <div className="flex justify-between items-center select-none pb-2 border-b border-zinc-200">
-                <span id="decision-title" className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-2">
+                <span id="decision-title" className="flex items-center gap-2 text-xl text-zinc-900">
                   <MessageSquare className="h-4 w-4 text-indigo-500" />
                   {showDecisionModal === 'APPROVE' ? 'Confirm Approval' :
                    showDecisionModal === 'REQUEST_CHANGES' ? 'Confirm Request Changes' :
@@ -967,25 +962,21 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
 
               <div className="space-y-2 flex-1 flex flex-col min-h-0 select-none">
                 <div className="flex justify-between items-center pb-1">
-                  <label htmlFor="comment-draft" className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider pl-1">
+                  <label htmlFor="comment-draft" className="text-xs font-bold text-zinc-400 pl-1">
                     Comment Draft (Markdown)
                   </label>
-                  <div className="flex bg-zinc-100 p-0.5 rounded-lg border border-zinc-200 text-[10px] font-semibold">
+                  <div className="ui-segmented">
                     <button
                       type="button"
                       onClick={() => setModalMode('write')}
-                      className={`px-2.5 py-1 rounded-md transition-all ${
-                        modalMode === 'write' ? 'bg-white text-zinc-900 shadow-sm border border-zinc-200/50' : 'text-zinc-500 hover:text-zinc-800'
-                      }`}
+                      aria-pressed={modalMode === 'write'}
                     >
                       Write
                     </button>
                     <button
                       type="button"
                       onClick={() => setModalMode('preview')}
-                      className={`px-2.5 py-1 rounded-md transition-all ${
-                        modalMode === 'preview' ? 'bg-white text-zinc-900 shadow-sm border border-zinc-200/50' : 'text-zinc-500 hover:text-zinc-800'
-                      }`}
+                      aria-pressed={modalMode === 'preview'}
                     >
                       Preview
                     </button>
@@ -998,12 +989,12 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     disabled={submitting}
                     value={commentDraft}
                     onChange={(e) => setCommentDraft(e.target.value)}
-                    className="ui-input w-full p-4 text-xs font-mono text-zinc-700 focus:outline-none leading-relaxed select-text flex-1 min-h-[300px] focus:border-zinc-300"
+                    className="ui-input w-full p-4 font-mono leading-relaxed select-text flex-1 min-h-[300px]"
                     placeholder="Draft your comment here..."
                   />
                 ) : (
                   <div className="ui-input w-full p-4 text-xs text-zinc-700 bg-white border border-zinc-200 rounded-xl overflow-y-auto leading-relaxed select-text flex-1 min-h-[300px] max-h-[350px]">
-                    {commentDraft ? <Markdown>{commentDraft}</Markdown> : <span className="text-zinc-400 italic">Nothing to preview.</span>}
+                    {commentDraft ? <Markdown>{commentDraft}</Markdown> : <span className="text-zinc-400">Nothing to preview.</span>}
                   </div>
                 )}
               </div>
@@ -1018,14 +1009,14 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                 <button
                   disabled={submitting}
                   onClick={closeDecision}
-                  className="ui-button-secondary px-4 py-2.5 text-xs font-bold"
+                  className="ui-button-secondary"
                 >
                   Cancel
                 </button>
                 <button
                   disabled={submitting}
                   onClick={handleDecisionSubmit}
-                  className="ui-button-primary px-5 py-2.5 text-xs font-bold flex items-center gap-1.5"
+                  className="ui-button-primary flex items-center gap-1.5"
                 >
                   {submitting && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
                   <span>{showDecisionModal === 'RESOLVE_LOCALLY' ? 'Mark Completed Locally' : 'Submit to GitHub'}</span>

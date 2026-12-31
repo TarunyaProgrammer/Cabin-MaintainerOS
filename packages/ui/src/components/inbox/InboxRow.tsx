@@ -1,12 +1,15 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ExternalLink, Loader2 } from 'lucide-react';
+import { ArrowUpRight, Clock, Loader2 } from 'lucide-react';
 import type { InboxItem } from '@cabin/shared';
 import type { PendingAction, RowResult } from '../../inbox-store';
 import { relativeAge, repositoryName } from '../../lib/inbox';
 import { fromInbox, reviewPath } from '../../lib/routes';
+import { Avatar } from '../ui/Avatar';
+import { NoteButton, useNote } from './NoteButton';
 import { openPullRequest } from './open-pull-request';
 import { ResultMessage } from './ResultMessage';
+import { SnoozeMenu } from './SnoozeMenu';
 
 const PENDING_TEXT: Record<PendingAction, string> = {
   approve_ci: 'Approving…',
@@ -14,7 +17,7 @@ const PENDING_TEXT: Record<PendingAction, string> = {
   rerun: 'Restarting…',
 };
 
-const BUTTON_SIZE = 'ui-focus !px-3.5 !py-2 whitespace-nowrap';
+const BUTTON_SIZE = '!px-4 !py-1.5 whitespace-nowrap';
 
 interface InboxRowProps {
   item: InboxItem;
@@ -52,6 +55,7 @@ export const InboxRow: React.FC<InboxRowProps> = ({
   onDismiss,
 }) => {
   const navigate = useNavigate();
+  const note = useNote(item);
   const path = reviewPath(item.owner, item.repo, item.number);
   const name = `${repositoryName(item)} #${item.number}`;
 
@@ -92,8 +96,8 @@ export const InboxRow: React.FC<InboxRowProps> = ({
           navigate(path, { state: fromInbox });
         }
       }}
-      className={`flex items-start gap-3 px-5 py-3 scroll-mt-44 scroll-mb-4 first:rounded-t-3xl last:rounded-b-3xl outline-none transition-colors motion-reduce:transition-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brandGreen ${
-        selected ? 'bg-slate-50' : ''
+      className={`flex items-start gap-4 px-5 py-3.5 scroll-mt-44 scroll-mb-4 first:rounded-t-panel last:rounded-b-panel outline-none transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink ${
+        selected ? 'bg-surface' : ''
       }`}
     >
       {checkbox && (
@@ -103,35 +107,34 @@ export const InboxRow: React.FC<InboxRowProps> = ({
           disabled={checkbox.disabled}
           onChange={checkbox.onChange}
           aria-label={`Select ${name}`}
-          className="ui-focus mt-0.5 h-4 w-4 shrink-0 accent-brandGreen"
+          className="ui-focus mt-0.5 h-4 w-4 shrink-0"
         />
       )}
+
+      <Avatar login={item.author} url={item.authorAvatarUrl} size={32} className="mt-0.5" />
 
       <div className="min-w-0 flex-1 space-y-0.5">
         <Link
           to={path}
           state={fromInbox}
-          className="ui-focus rounded line-clamp-2 break-words text-[13px] font-semibold text-slate-900 hover:text-brandGreen"
+          className="ui-focus rounded line-clamp-2 break-words text-sm text-zinc-900 underline-offset-4 hover:underline"
         >
           <bdi>{item.title}</bdi>
         </Link>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-600">
           <button
             type="button"
             onClick={() => openPullRequest(item)}
             title="Open on GitHub"
-            className="ui-focus inline-flex min-w-0 items-center gap-1 rounded hover:text-brandGreen"
+            className="ui-focus inline-flex min-w-0 items-center gap-1 rounded hover:text-zinc-900"
           >
             <span className="truncate">{name}</span>
-            <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+            <ArrowUpRight className="h-3 w-3 shrink-0" strokeWidth={1.5} aria-hidden />
           </button>
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            {item.authorAvatarUrl && (
-              <img src={item.authorAvatarUrl} alt="" className="h-4 w-4 shrink-0 rounded-full bg-slate-200" />
-            )}
             <span className="truncate">{item.author}</span>
             {item.isFirstTimeContributor && (
-              <span className="shrink-0 rounded-full bg-brandGreenLight px-2 font-medium text-brandGreenHover">
+              <span className="shrink-0 rounded-full border border-zinc-400 px-2 leading-[18px] text-zinc-700">
                 First-time contributor
               </span>
             )}
@@ -140,20 +143,25 @@ export const InboxRow: React.FC<InboxRowProps> = ({
             {relativeAge(item.createdAt, now)}
           </time>
           <span className="tabular-nums" title={`${item.changedFileCount} changed files`}>
-            <span className="text-emerald-700">+{item.additions.toLocaleString()}</span>{' '}
-            <span className="text-rose-700">-{item.deletions.toLocaleString()}</span>
+            +{item.additions.toLocaleString()} -{item.deletions.toLocaleString()}
           </span>
           {item.closingIssues.length > 0 && (
             <span>Closes {item.closingIssues.map((number) => `#${number}`).join(', ')}</span>
           )}
         </div>
-        <p className="text-xs text-slate-700 break-words">{item.nextActionReason}</p>
+        <p className={`break-words ${item.ciStatus === 'failed' ? 'text-rose-700' : 'text-zinc-700'}`}>{item.nextActionReason}</p>
+        {note && (
+          <p className="whitespace-pre-wrap break-words border-l border-zinc-400 pl-3 text-zinc-700 select-text">
+            <span className="sr-only">Your note: </span>
+            {note}
+          </p>
+        )}
         {result && <ResultMessage result={result} onDismiss={onDismiss} />}
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 pt-0.5">
         {pending ? (
-          <span className="inline-flex items-center gap-2 py-2 text-xs font-semibold text-slate-600">
+          <span className="inline-flex items-center gap-2 py-2 text-zinc-700">
             <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
             {PENDING_TEXT[pending]}
           </span>
@@ -174,6 +182,12 @@ export const InboxRow: React.FC<InboxRowProps> = ({
             </>
           )
         )}
+        <span className="flex">
+          <NoteButton item={item} />
+          <SnoozeMenu item={item} className="ui-icon-button">
+            <Clock className="h-4 w-4" strokeWidth={1.4} aria-hidden />
+          </SnoozeMenu>
+        </span>
       </div>
     </li>
   );

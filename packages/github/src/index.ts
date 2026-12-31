@@ -5,6 +5,7 @@ import { ACTOR_FIELDS, actorLogin, graphqlKeepingPartialData, mapCiStatus, nodes
 export { redactSecrets } from './common';
 export * from './inbox';
 export * from './inbox-actions';
+export * from './workspace';
 
 export * from './contributors';
 export * from './claim-actions';

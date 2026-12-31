@@ -7,8 +7,9 @@ import { InboxService } from '../inbox-service';
 import { SettingsService } from '../settings-service';
 import { SyncService } from '../sync-service';
 import { AutomationService } from '../automation/automation-service';
+import { WorkspaceServices } from '../workspace-setup';
 
-export interface IpcContext {
+export interface IpcContext extends WorkspaceServices {
   db: CabinDatabase;
   settings: SettingsService;
   sync: SyncService;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, Check, X } from 'lucide-react';
 import type { RowResult } from '../../inbox-store';
 import { repositoryName } from '../../lib/inbox';
 
@@ -12,9 +12,9 @@ interface ResultMessageProps {
 
 export const ResultMessage: React.FC<ResultMessageProps> = ({ result, withTitle, onDismiss }) => {
   const name = `${repositoryName(result.ref)} #${result.ref.number}`;
-  const Icon = result.ok ? CheckCircle2 : AlertCircle;
+  const Icon = result.ok ? Check : AlertCircle;
   return (
-    <div className={`flex items-start gap-2 text-xs leading-relaxed ${result.ok ? 'text-emerald-800' : 'text-rose-800'}`}>
+    <div className={`flex items-start gap-2 text-xs leading-relaxed ${result.ok ? 'text-zinc-900' : 'text-rose-800'}`}>
       <Icon className="h-4 w-4 shrink-0 mt-px" aria-hidden />
       <p className="min-w-0 flex-1 break-words select-text">
         {withTitle && (

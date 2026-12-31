@@ -19,7 +19,7 @@ export const AiSettings: React.FC<AiSettingsProps> = ({ tool, onToolChange, path
 
   return (
     <fieldset className="space-y-3">
-      <legend className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">AI review</legend>
+      <legend className="ui-section-title">AI review</legend>
       <p className="text-[11px] text-zinc-500 pl-1">
         Choose the default tool. You can pick another one for each review. Cabin uses the login of the tool itself and never
         gives it your GitHub token.

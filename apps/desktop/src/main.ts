@@ -14,6 +14,7 @@ import { SecureStorage, SettingsService } from './settings-service';
 import { SyncService } from './sync-service';
 import { AutomationService } from './automation/automation-service';
 import { createWindow, hardenWebContents, isTrustedSender } from './window';
+import { createWorkspaceServices } from './workspace-setup';
 
 const INITIAL_SYNC_DELAY_MS = 3000;
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
@@ -36,11 +37,21 @@ const secureStorage: SecureStorage = {
   decryptString: (encrypted) => safeStorage.decryptString(encrypted),
 };
 
-function openMainWindow() {
-  mainWindow = createWindow();
-  mainWindow.on('closed', () => {
+function openMainWindow(): BrowserWindow {
+  const window = createWindow();
+  mainWindow = window;
+  window.on('closed', () => {
     mainWindow = null;
   });
+  return window;
+}
+
+function showMainWindow(): BrowserWindow {
+  const window = mainWindow ?? openMainWindow();
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  return window;
 }
 
 function send(channel: string, payload: unknown) {
@@ -89,6 +100,7 @@ async function createContext(): Promise<IpcContext> {
     onUpdated: (snapshot) => {
       send('inbox:updated', snapshot);
       void automation.evaluateInBackground();
+      void workspaceServices.notifications.update();
     },
   });
 
@@ -99,6 +111,7 @@ async function createContext(): Promise<IpcContext> {
     onUpdated: (snapshot) => {
       send('contributors:updated', snapshot);
       void automation.evaluateInBackground();
+      void workspaceServices.notifications.update();
     },
   });
 
@@ -116,6 +129,15 @@ async function createContext(): Promise<IpcContext> {
     onUpdated: () => send('automation:updated', null),
   });
 
+  const workspaceServices = createWorkspaceServices({
+    db,
+    getClient: async () => (await findGitHub())?.client ?? null,
+    getInbox: () => inbox.get(),
+    send,
+    showWindow: showMainWindow,
+  });
+  await workspaceServices.notifications.start();
+
   return {
     db,
     settings,
@@ -123,6 +145,7 @@ async function createContext(): Promise<IpcContext> {
     inbox,
     contributors,
     automation,
+    ...workspaceServices,
     reposDir,
     getGitHub,
     send,
@@ -135,13 +158,14 @@ async function start() {
   hardenWebContents();
   const ctx = await createContext();
   registerIpcHandlers(ctx);
-  openMainWindow();
+  showMainWindow();
 
   // Trigger initial sync in background shortly after startup
   const syncAll = () => {
     void ctx.sync.syncInBackground();
     void ctx.inbox.refreshInBackground();
     void ctx.contributors.refreshInBackground(); // Shares the inbox refresh above
+    void ctx.workspace.refreshInBackground();
   };
   setTimeout(syncAll, INITIAL_SYNC_DELAY_MS);
   setInterval(syncAll, SYNC_INTERVAL_MS);
@@ -162,9 +186,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+    if (mainWindow) showMainWindow();
   });
 
   start().catch((err) => {

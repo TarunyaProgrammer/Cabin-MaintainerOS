@@ -10,9 +10,11 @@ import type {
   AiLogEvent,
   AiToolId,
   AiToolStatus,
+  AppNotification,
   InboxSnapshot,
   ItemRef,
   MergeMethod,
+  Note,
   PinnedPullRef,
   PublicSettings,
   Repository,
@@ -22,7 +24,39 @@ import type {
   SavedReply,
   SettingsUpdate,
   WeeklyReport,
+  Snooze,
+  WorkspaceOverview,
+  WorkspacePrefs,
 } from '@cabin/shared';
+
+function subscribe<T>(channel: string, callback: (value: T) => void): () => void {
+  const listener = (_event: unknown, value: T) => callback(value);
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.removeListener(channel, listener);
+  };
+}
+
+/** Keeps the last value that arrives before the UI listens, e.g. when a click opened the window. */
+function bufferedSubscribe<T>(channel: string): (callback: (value: T) => void) => () => void {
+  const callbacks = new Set<(value: T) => void>();
+  let waiting: { value: T } | null = null;
+  ipcRenderer.on(channel, (_event, value: T) => {
+    if (callbacks.size === 0) waiting = { value };
+    callbacks.forEach((callback) => callback(value));
+  });
+  return (callback) => {
+    callbacks.add(callback);
+    if (waiting) {
+      const { value } = waiting;
+      waiting = null;
+      callback(value);
+    }
+    return () => {
+      callbacks.delete(callback);
+    };
+  };
+}
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Settings & DB
@@ -182,4 +216,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('automation:updated', listener);
     return () => ipcRenderer.removeListener('automation:updated', listener);
   },
+  // Workspace overview and local preferences
+  getWorkspace: (): Promise<WorkspaceOverview> => ipcRenderer.invoke('workspace:get'),
+  refreshWorkspace: (force?: boolean): Promise<WorkspaceOverview> => ipcRenderer.invoke('workspace:refresh', force),
+  onWorkspaceUpdated: (callback: (overview: WorkspaceOverview) => void) => subscribe('workspace:updated', callback),
+  getPrefs: (): Promise<WorkspacePrefs> => ipcRenderer.invoke('prefs:get'),
+  savePrefs: (update: Partial<WorkspacePrefs>): Promise<WorkspacePrefs> => ipcRenderer.invoke('prefs:save', update),
+  getSnoozes: (): Promise<Snooze[]> => ipcRenderer.invoke('snooze:list'),
+  snoozeItem: (ref: ItemRef, until: string): Promise<Snooze[]> => ipcRenderer.invoke('snooze:add', ref, until),
+  unsnoozeItem: (ref: ItemRef): Promise<Snooze[]> => ipcRenderer.invoke('snooze:remove', ref),
+  getNotes: (): Promise<Note[]> => ipcRenderer.invoke('notes:list'),
+  saveNote: (note: Pick<Note, 'key' | 'body'>): Promise<Note[]> => ipcRenderer.invoke('notes:save', note),
+
+  // Notifications and menu commands
+  getNotifications: (): Promise<AppNotification[]> => ipcRenderer.invoke('notifications:list'),
+  markNotificationsRead: (ids: string[] | 'all'): Promise<AppNotification[]> =>
+    ipcRenderer.invoke('notifications:read', ids),
+  onNotificationsUpdated: (callback: (notifications: AppNotification[]) => void) =>
+    subscribe('notifications:updated', callback),
+  onCommand: bufferedSubscribe<string>('app:command'),
+  onNavigate: bufferedSubscribe<ItemRef>('app:navigate'),
 });

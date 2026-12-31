@@ -5,8 +5,7 @@ const contentSecurityPolicy = (dev: boolean): string =>
   [
     "default-src 'none'",
     `script-src 'self'${dev ? " 'unsafe-inline'" : ''}`,
-    `style-src 'self' https://fonts.googleapis.com${dev ? " 'unsafe-inline'" : ''}`,
-    'font-src https://fonts.gstatic.com',
+    `style-src 'self'${dev ? " 'unsafe-inline'" : ''}`,
     'img-src https://avatars.githubusercontent.com',
     `connect-src ${dev ? "'self' ws://localhost:*" : "'none'"}`,
     "base-uri 'none'",

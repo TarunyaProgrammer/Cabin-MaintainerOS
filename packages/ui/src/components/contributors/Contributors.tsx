@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, Users } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useContributorsStore } from '../../contributors-store';
 import { formatAge } from '../../lib/contributors';
@@ -60,7 +60,7 @@ export const Contributors: React.FC = () => {
     if (snapshot && policy && hasData) {
       return (
         <>
-          <div role="tablist" aria-label="Contributor views" onKeyDown={onTabKey} className="flex gap-1 border-b border-slate-200">
+          <div role="tablist" aria-label="Contributor views" onKeyDown={onTabKey} className="ui-segmented w-fit">
             {TABS.map((name) => (
               <button
                 key={name}
@@ -74,9 +74,7 @@ export const Contributors: React.FC = () => {
                 aria-controls="contributors-panel"
                 tabIndex={tab === name ? 0 : -1}
                 onClick={() => setTab(name)}
-                className={`-mb-px border-b-2 px-4 py-2 font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brandGreen ${
-                  tab === name ? 'border-brandGreen text-brandGreen' : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
+                className="ui-focus"
               >
                 {TAB_NAMES[name]} <span className="font-normal tabular-nums">{counts[name]}</span>
               </button>
@@ -110,17 +108,11 @@ export const Contributors: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 text-xs text-slate-700">
+    <div className="space-y-4 text-slate-700">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-zinc-900">
-            <Users aria-hidden className="h-5 w-5 text-zinc-500" />
-            Contributors
-          </h1>
-          <p className="text-slate-600">
-            {snapshot?.fetchedAt ? `Updated ${formatAge(snapshot.fetchedAt, now)}` : 'Who asked for which issue, and who is waiting for you.'}
-          </p>
-        </div>
+        <p className="text-slate-600">
+          {snapshot?.fetchedAt ? `Updated ${formatAge(snapshot.fetchedAt, now)}` : 'Who asked for which issue, and who is waiting for you.'}
+        </p>
         {hasToken !== false && (
           <button
             type="button"
