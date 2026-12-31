@@ -8,8 +8,8 @@
     "preload": "src/preload.ts",
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
-    "ipc": "src/ipc/{settings,reviews,github,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
-    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/review-history.ts, src/window.ts, src/validators.ts"
+    "ipc": "src/ipc/{settings,reviews,github,inbox,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
+    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/review-history.ts, src/window.ts, src/validators.ts"
   },
   "packages/ui": {
     "type": "React Frontend",
@@ -30,6 +30,7 @@
   "packages/github": {
     "type": "GitHub API Client",
     "file": "src/index.ts",
+    "modules": "src/common.ts (CI mapping, partial GraphQL errors, mapLimit), src/inbox.ts (reads), src/inbox-actions.ts (writes). Feature modules take GitHubService.client",
     "library": "Octokit"
   },
   "packages/git": {
@@ -63,6 +64,16 @@ Throttle: minimum 2m window unless `force=true`. Callers that arrive during a sy
 * Two GraphQL searches, deduplicated: `involves:LOGIN` and `user:LOGIN`. Both exclude PRs authored by the user.
 * PRs on repositories the user owns are always included. Others need fresh activity, a review request or an assignment.
 * A failed sync never touches the cache. Forced: `fetchPendingReviews` rejects. Background: emit `github:sync-error`.
+
+### Maintainer Inbox
+`InboxService` (`ctx.inbox`: `get()`, `refresh(force)`) -> `fetchInbox(client)` -> document `inbox` -> Emit `inbox:updated`. Same 10m loop, 2m throttle and shared promise as the sync loop.
+* Holds all open PRs on non-archived repositories the user owns, including the user's own and bots. Types: `packages/shared/src/maintainer.ts`.
+* A failed refresh keeps the last snapshot. Problems with one PR or repository become `warnings`.
+* Runs that wait for approval are missing from `statusCheckRollup`. They come from `GET /actions/runs?status=action_required` and count only for the PR's current head SHA. Such a PR is never `passed`.
+* `decideNextAction` is pure. Order: draft, held runs, conflicts, changes requested, failed CI, pending CI, mergeable, review. An approval older than the head commit leads to `review`.
+* Every action in `inbox-actions.ts` takes a `PinnedPullRef`, re-reads the PR and refuses if the head moved or the PR is closed. It returns an `ActionResult`; it does not throw.
+* `mergeMany` accepts at most 25 PRs, only from `DEPENDENCY_BOTS`, because any GitHub App can open a PR as a bot.
+* The UI confirms actions, main logs them (`[Action]`) and refreshes the inbox in the background.
 
 ### Context Pipeline
 `ReviewPipeline.execute()` sequence:
@@ -111,6 +122,13 @@ Output: Unified JSON metadata payload.
 * `fetchPRDetails(owner, repo, prNumber)` / `getRepoLabels(owner, repo)` / `getRepoAssignees(owner, repo)` -> `github:*`
 * `openExternal(url)` / `openLocalFolder(owner, repo)` / `playBeep()` -> `util:*`
 * `addLabels` / `removeLabel` / `addAssignees` / `removeAssignees` -> Direct Octokit bridges.
+* `getInbox()` -> `inbox:get` -> `Promise<InboxSnapshot>` (cache only)
+* `refreshInbox(force?)` -> `inbox:refresh` -> `Promise<InboxSnapshot>` (rejects on failure)
+* `approveWorkflowRuns(ref)` -> `inbox:approve-ci` -> `Promise<ActionResult>`
+* `mergePullRequest(ref, method, allowWithoutChecks)` -> `inbox:merge` -> `Promise<ActionResult>`
+* `mergeBotPullRequests(refs, method)` -> `inbox:merge-bots` -> `Promise<ActionResult[]>`
+* `rerunFailedChecks(ref)` -> `inbox:rerun` -> `Promise<ActionResult>`
+* `onInboxUpdated(callback)` -> Listens to `inbox:updated`.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update`.
 * `onReviewLog(callback)` -> Listens to `review:log-update`.
 * `onPendingReviewsUpdated(callback)` -> Listens to `github:pending-updated`.

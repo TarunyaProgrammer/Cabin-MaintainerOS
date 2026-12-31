@@ -1,6 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
 // Types only: a sandboxed preload cannot load other modules
-import type { PublicSettings, Repository, ReviewResult, ReviewSession, SettingsUpdate } from '@cabin/shared';
+import type {
+  ActionResult,
+  InboxSnapshot,
+  MergeMethod,
+  PinnedPullRef,
+  PublicSettings,
+  Repository,
+  ReviewResult,
+  ReviewSession,
+  SettingsUpdate,
+} from '@cabin/shared';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Settings & DB
@@ -17,6 +27,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // GitHub / Octokit Calls
   fetchPendingReviews: (force?: boolean): Promise<any[]> => ipcRenderer.invoke('github:fetch-pending', force),
+
+  // Maintainer inbox
+  getInbox: (): Promise<InboxSnapshot> => ipcRenderer.invoke('inbox:get'),
+  refreshInbox: (force?: boolean): Promise<InboxSnapshot> => ipcRenderer.invoke('inbox:refresh', force),
+  approveWorkflowRuns: (ref: PinnedPullRef): Promise<ActionResult> => ipcRenderer.invoke('inbox:approve-ci', ref),
+  mergePullRequest: (ref: PinnedPullRef, method: MergeMethod, allowWithoutChecks: boolean): Promise<ActionResult> =>
+    ipcRenderer.invoke('inbox:merge', ref, method, allowWithoutChecks),
+  mergeBotPullRequests: (refs: PinnedPullRef[], method: MergeMethod): Promise<ActionResult[]> =>
+    ipcRenderer.invoke('inbox:merge-bots', refs, method),
+  rerunFailedChecks: (ref: PinnedPullRef): Promise<ActionResult> => ipcRenderer.invoke('inbox:rerun', ref),
+  onInboxUpdated: (callback: (snapshot: InboxSnapshot) => void) => {
+    const listener = (_event: any, snapshot: InboxSnapshot) => callback(snapshot);
+    ipcRenderer.on('inbox:updated', listener);
+    return () => {
+      ipcRenderer.removeListener('inbox:updated', listener);
+    };
+  },
 
   // Pipelines & AI Execution
   prepareReview: (

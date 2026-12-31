@@ -26,6 +26,8 @@ const aiResult = {
 
 const trusted = { trusted: true };
 const submitReview = vi.fn();
+const graphql = vi.fn();
+const inbox = { refreshAfterAction: vi.fn(async () => {}) };
 const db = {
   saveReviewSession: vi.fn(),
   updateCachedPullRequestStatus: vi.fn(),
@@ -38,7 +40,8 @@ beforeEach(() => {
   registerIpcHandlers({
     db,
     reposDir: '/repos',
-    getGitHub: async () => ({ submitReview }),
+    inbox,
+    getGitHub: async () => ({ submitReview, client: { graphql } }),
     isTrustedSender: (event: any) => event === trusted,
   } as any);
 });
@@ -72,6 +75,22 @@ describe('decisions', () => {
     expect(db.saveReviewSession.mock.calls[0][0]).toMatchObject({ decision: 'resolved_locally', reviewResult: null });
     expect(db.updateCachedPullRequestStatus).toHaveBeenCalledWith('o/r/1', 'resolved_locally');
   });
+});
+
+it('validates inbox actions, returns refusals and refreshes the inbox afterwards', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const ref = { owner: 'o', repo: 'r', number: 1, expectedHeadSha: 'a'.repeat(40) };
+  await expect(invoke('inbox:merge', { ...ref, expectedHeadSha: 'main' }, 'squash', false)).rejects.toThrow('Invalid');
+  await expect(invoke('inbox:merge', ref, 'octopus', false)).rejects.toThrow('Invalid');
+  await expect(invoke('inbox:merge-bots', Array(26).fill(ref), 'squash')).rejects.toThrow('Invalid');
+  expect(graphql).not.toHaveBeenCalled();
+
+  graphql.mockResolvedValue({ repository: { pullRequest: { state: 'CLOSED' } } });
+  expect(await invoke('inbox:approve-ci', ref)).toMatchObject({ ok: false, message: 'This pull request is closed.' });
+  expect(await invoke('inbox:merge-bots', [ref], 'squash')).toHaveLength(1);
+  expect(inbox.refreshAfterAction).toHaveBeenCalledTimes(2);
+  expect(log.mock.calls[0][0]).toBe('[Action] approve-ci: o/r#1@aaaaaaa');
+  log.mockRestore();
 });
 
 it('derives the repository path instead of trusting the UI', async () => {

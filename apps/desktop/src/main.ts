@@ -5,6 +5,7 @@ import * as fs from 'fs';
 // Import Cabin services
 import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
+import { InboxService } from './inbox-service';
 import { registerIpcHandlers } from './ipc';
 import { IpcContext } from './ipc/context';
 import { SecureStorage, SettingsService } from './settings-service';
@@ -79,10 +80,17 @@ async function createContext(): Promise<IpcContext> {
     onError: (message) => send('github:sync-error', message),
   });
 
+  const inbox = new InboxService({
+    db,
+    getClient: async () => (await findGitHub())?.client ?? null,
+    onUpdated: (snapshot) => send('inbox:updated', snapshot),
+  });
+
   return {
     db,
     settings,
     sync,
+    inbox,
     reposDir,
     getGitHub: async () => {
       const service = await findGitHub();
@@ -102,8 +110,12 @@ async function start() {
   openMainWindow();
 
   // Trigger initial sync in background shortly after startup
-  setTimeout(() => void ctx.sync.syncInBackground(), INITIAL_SYNC_DELAY_MS);
-  setInterval(() => void ctx.sync.syncInBackground(), SYNC_INTERVAL_MS);
+  const syncAll = () => {
+    void ctx.sync.syncInBackground();
+    void ctx.inbox.refreshInBackground();
+  };
+  setTimeout(syncAll, INITIAL_SYNC_DELAY_MS);
+  setInterval(syncAll, SYNC_INTERVAL_MS);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

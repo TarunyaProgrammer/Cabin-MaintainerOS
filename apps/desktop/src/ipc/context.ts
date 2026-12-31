@@ -2,6 +2,7 @@ import { ipcMain, IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
+import { InboxService } from '../inbox-service';
 import { SettingsService } from '../settings-service';
 import { SyncService } from '../sync-service';
 
@@ -9,6 +10,7 @@ export interface IpcContext {
   db: CabinDatabase;
   settings: SettingsService;
   sync: SyncService;
+  inbox: InboxService;
   reposDir: string;
   /** Returns one shared client per token. Throws when no token is saved. */
   getGitHub(): Promise<GitHubService>;

@@ -1,14 +1,14 @@
 import { Octokit } from 'octokit';
 import { PullRequest, CheckStatus } from '@cabin/shared';
+import { ACTOR_FIELDS, actorLogin, graphqlKeepingPartialData, mapCiStatus, nodesOf, redactSecrets, sameLogin } from './common';
+
+export { redactSecrets } from './common';
+export * from './inbox';
+export * from './inbox-actions';
 
 const PAGE_SIZE = 100;
 const SEARCH_PAGE_SIZE = 25; // Larger pages of these nested nodes risk GitHub query timeouts
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
-
-// Most severe first: the overall status is the worst one seen
-const CI_SEVERITY: CheckStatus[] = ['failed', 'pending', 'unknown', 'passed'];
-
-const ACTOR_FIELDS = '__typename login avatarUrl';
 
 const SEARCH_QUERY = `
   query CabinPullRequestSearch($searchQuery: String!, $first: Int!, $cursor: String) {
@@ -70,12 +70,6 @@ const REVIEW_THREADS_QUERY = `
   }
 `;
 
-/** Removes the given token, and anything shaped like a GitHub token, from text. */
-export function redactSecrets(text: string, token: string = ''): string {
-  const withoutToken = token ? text.split(token).join('[REDACTED]') : text;
-  return withoutToken.replace(/\b(gh[a-z]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)/g, '[REDACTED]');
-}
-
 /** Log sink for Octokit. Objects are reduced to their message, since they can carry request headers. */
 export function createSafeLog(token: string, sink: Pick<Console, 'warn' | 'error'> = console) {
   const format = (args: unknown[]) =>
@@ -91,74 +85,10 @@ export function createSafeLog(token: string, sink: Pick<Console, 'warn' | 'error
   };
 }
 
-function mapCommitState(state?: string | null): CheckStatus {
-  switch (state) {
-    case 'SUCCESS':
-      return 'passed';
-    case 'FAILURE':
-    case 'ERROR':
-      return 'failed';
-    case 'PENDING':
-    case 'EXPECTED':
-      return 'pending';
-    default:
-      return 'unknown';
-  }
-}
-
-function mapCheckRun(status?: string, conclusion?: string | null): CheckStatus {
-  if (status !== 'COMPLETED') return 'pending';
-  switch (conclusion) {
-    case 'SUCCESS':
-    case 'NEUTRAL':
-    case 'SKIPPED':
-      return 'passed';
-    case 'FAILURE':
-    case 'TIMED_OUT':
-    case 'CANCELLED':
-    case 'STARTUP_FAILURE':
-      return 'failed';
-    case 'ACTION_REQUIRED':
-    case 'STALE':
-      return 'pending';
-    default:
-      return 'unknown';
-  }
-}
-
-/**
- * Follows the same rules as CIWorker in packages/workers. GitHub's own rollup state is only a
- * fallback, because it does not tell a check that waits for approval from a failed one.
- */
-function mapCiStatus(rollup: any): CheckStatus {
-  if (!rollup) return 'unknown';
-  const statuses = nodesOf(rollup.contexts).map((context) =>
-    context.__typename === 'CheckRun' ? mapCheckRun(context.status, context.conclusion) : mapCommitState(context.state)
-  );
-  if (statuses.length === 0 || rollup.contexts.pageInfo?.hasNextPage) {
-    statuses.push(mapCommitState(rollup.state));
-  }
-  return CI_SEVERITY.find((status) => statuses.includes(status)) || 'unknown';
-}
-
 function mapMergeable(mergeable?: string | null): CheckStatus {
   if (mergeable === 'MERGEABLE') return 'passed';
   if (mergeable === 'CONFLICTING') return 'failed';
   return 'pending';
-}
-
-// GraphQL drops the "[bot]" suffix that the REST API uses
-function actorLogin(actor: any): string {
-  if (!actor?.login) return 'unknown';
-  return actor.__typename === 'Bot' && !actor.login.endsWith('[bot]') ? `${actor.login}[bot]` : actor.login;
-}
-
-function nodesOf(connection: any): any[] {
-  return (connection?.nodes || []).filter(Boolean);
-}
-
-function sameLogin(a: string | null | undefined, b: string): boolean {
-  return !!a && a.toLowerCase() === b.toLowerCase();
 }
 
 function belongsInQueue(node: any, username: string): boolean {
@@ -287,37 +217,19 @@ export class GitHubService {
 
     // GitHub search stops at 1000 results
     do {
-      const { data, errors: pageErrors }: { data: any; errors: string[] } = await this.graphqlKeepingPartialData(
+      const { data, errors: pageErrors } = await graphqlKeepingPartialData(
+        this.getOctokit(),
         SEARCH_QUERY,
         { searchQuery, first: SEARCH_PAGE_SIZE, cursor },
         (partial) => !!partial?.search?.nodes
       );
-      errors.push(...pageErrors);
+      errors.push(...pageErrors.map((e) => redactSecrets(e.message, this.token)));
       nodes.push(...nodesOf(data.search).filter((node) => node.number && node.repository?.owner));
       const pageInfo: any = data.search.pageInfo;
       cursor = pageInfo?.hasNextPage ? pageInfo.endCursor : null;
     } while (cursor);
 
     return { nodes, errors };
-  }
-
-  /** Octokit throws when a response has errors, even if most of its data is good. */
-  private async graphqlKeepingPartialData(
-    query: string,
-    variables: Record<string, unknown>,
-    isUsable: (data: any) => boolean
-  ): Promise<{ data: any; errors: string[] }> {
-    try {
-      return { data: await this.getOctokit().graphql(query, variables), errors: [] };
-    } catch (err: any) {
-      if (Array.isArray(err?.errors) && isUsable(err.data)) {
-        return {
-          data: err.data,
-          errors: err.errors.map((e: any) => redactSecrets(String(e?.message || 'Unknown GraphQL error'), this.token)),
-        };
-      }
-      throw err;
-    }
   }
 
   async fetchReviewThreads(owner: string, repo: string, prNumber: number): Promise<{ isResolved: boolean }[]> {
