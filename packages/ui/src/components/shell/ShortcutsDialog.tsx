@@ -8,6 +8,7 @@ const GROUPS: { title: string; rows: [string[], string][] }[] = [
     rows: [
       [['⌘', 'K'], 'Search or jump to'],
       [['⌘', 'R'], 'Sync with GitHub'],
+      [['⌘', 'B'], 'Collapse or expand the sidebar'],
       [['?'], 'Show this list'],
     ],
   },

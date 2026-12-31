@@ -9,6 +9,7 @@ import { CommandPalette } from './shell/CommandPalette';
 import { ShortcutsDialog } from './shell/ShortcutsDialog';
 import { Sidebar } from './shell/Sidebar';
 import { TopBar } from './shell/TopBar';
+import { useSidebar } from './shell/useSidebar';
 import { useShortcuts } from './shell/useShortcuts';
 
 const useLiveData = () => {
@@ -47,14 +48,16 @@ export const Layout: React.FC = () => {
   const openPalette = useCallback(() => setOverlay('palette'), []);
   const openShortcuts = useCallback(() => setOverlay('shortcuts'), []);
 
+  const sidebar = useSidebar();
+
   useLiveData();
-  useShortcuts({ onPalette: openPalette, onHelp: openShortcuts });
+  useShortcuts({ onPalette: openPalette, onHelp: openShortcuts, onSidebar: sidebar.toggle });
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="app-canvas h-screen w-screen overflow-hidden p-2">
         <div className="app-frame flex h-full rounded-[38px] p-2">
-          <Sidebar />
+          <Sidebar {...sidebar} />
           <div className="flex min-w-0 flex-1 flex-col">
             <TopBar onSearch={openPalette} />
             {error && (

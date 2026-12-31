@@ -47,8 +47,8 @@ export const splitSnoozed = (
 
 const URGENCY = ['approve_ci', 'review', 'merge'];
 
-/** The one item to do first: blocked contributors, then reviews, then merges; oldest first. */
-export const pickUpNext = (items: InboxItem[]): InboxItem | null =>
+/** What to do first: blocked contributors, then reviews, then merges; oldest first. */
+export const orderByUrgency = (items: InboxItem[]): InboxItem[] =>
   items
     .filter((item) => needsMaintainer(item.nextAction))
     .sort(
@@ -56,7 +56,9 @@ export const pickUpNext = (items: InboxItem[]): InboxItem | null =>
         URGENCY.indexOf(a.nextAction) - URGENCY.indexOf(b.nextAction) ||
         Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
         itemKey(a).localeCompare(itemKey(b))
-    )[0] ?? null;
+    );
+
+export const pickUpNext = (items: InboxItem[]): InboxItem | null => orderByUrgency(items)[0] ?? null;
 
 export const formatUntil = (iso: string, now: number): string => {
   const until = new Date(iso);

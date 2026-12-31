@@ -45,8 +45,7 @@ export default {
   ],
   darkMode: 'class',
   theme: {
-    // "wide": the sidebar shows labels from here on; below it is an icon rail.
-    screens: { sm: '640px', md: '768px', lg: '1024px', wide: '1100px', xl: '1280px', '2xl': '1536px' },
+    screens: { sm: '640px', md: '768px', lg: '1024px', xl: '1280px', '2xl': '1536px' },
     extend: {
       colors: {
         ink: token('ink'),

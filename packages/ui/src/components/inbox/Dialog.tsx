@@ -2,13 +2,15 @@ import React, { useId, useLayoutEffect, useRef } from 'react';
 
 interface DialogProps {
   title: string;
+  /** For charts and tables. */
+  wide?: boolean;
   onClose: () => void;
   footer: React.ReactNode;
   children: React.ReactNode;
 }
 
 /** The native modal dialog keeps focus inside and returns it to the opener when it closes. */
-export const Dialog: React.FC<DialogProps> = ({ title, onClose, footer, children }) => {
+export const Dialog: React.FC<DialogProps> = ({ title, wide, onClose, footer, children }) => {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -37,7 +39,7 @@ export const Dialog: React.FC<DialogProps> = ({ title, onClose, footer, children
         event.preventDefault();
         onClose();
       }}
-      className="ui-dialog m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[calc(100vh-3rem)] ui-popover !rounded-panel p-0 backdrop:bg-ink/30 open:flex open:flex-col overflow-hidden"
+      className={`ui-dialog m-auto ${wide ? 'w-[min(60rem,calc(100vw-2rem))]' : 'w-[min(36rem,calc(100vw-2rem))]'} max-h-[calc(100vh-3rem)] ui-popover !rounded-panel p-0 backdrop:bg-ink/30 open:flex open:flex-col overflow-hidden`}
     >
       <h2
         id={titleId}

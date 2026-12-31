@@ -75,13 +75,13 @@ const RepoColumn: React.FC<{ repo: RepoOverview; people: Person[] }> = ({ repo, 
   );
 };
 
-interface ContributorsPanelProps {
+interface ContributorsDetailsProps {
   overview: WorkspaceOverview;
   repositories: RepoOverview[];
   now: number;
 }
 
-export const ContributorsPanel: React.FC<ContributorsPanelProps> = ({ overview, repositories, now }) => {
+export const ContributorsDetails: React.FC<ContributorsDetailsProps> = ({ overview, repositories, now }) => {
   const { pullHistory: pulls, viewer } = overview;
   const owner = viewer?.login ?? null;
   const featured = repositories.slice(0, 2);
@@ -91,7 +91,6 @@ export const ContributorsPanel: React.FC<ContributorsPanelProps> = ({ overview, 
     const since = now - 30 * DAY;
     return {
       total: people.length,
-      recent: people.filter((person) => person.firstAt >= since).length,
       active: people.filter((person) => person.lastAt >= since).length,
       trend: activePerWeek(pulls, TREND_WEEKS, now, owner),
       weeks: mergedPerWeek(pulls, TREND_WEEKS, now),
@@ -102,18 +101,9 @@ export const ContributorsPanel: React.FC<ContributorsPanelProps> = ({ overview, 
     peopleOf(pulls.filter((pull) => sameId(repositoryName(pull), repoId(repo))), owner);
 
   return (
-    <section style={{ gridArea: 'people' }} aria-labelledby="people-title" className="flex min-h-0 flex-col rounded-panel border border-surface/80 bg-surface/20 p-4 pt-3">
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-2 px-2 pb-3">
-        <h2 id="people-title" className="flex items-center gap-3 text-[28px] font-normal tracking-[-0.02em] text-ink">
-          Contributors
-          {stats.recent > 0 && (
-            <span className="ui-count !h-7 px-3 tracking-normal" title={`${stats.recent} opened their first pull request in the last 30 days`}>
-              +{stats.recent}
-              <span className="sr-only"> new in the last 30 days</span>
-            </span>
-          )}
-        </h2>
-        <dl className="ml-auto flex flex-wrap items-center gap-x-7 gap-y-2" title="People with a pull request in the last 12 months, without you and bots">
+    <>
+      <div>
+        <dl className="flex flex-wrap items-center gap-x-8 gap-y-3" title="People with a pull request in the last 12 months, without you and bots">
           <Stat icon={Users} label="Last 12 months">
             {stats.total}
           </Stat>
@@ -134,7 +124,7 @@ export const ContributorsPanel: React.FC<ContributorsPanelProps> = ({ overview, 
         </dl>
       </div>
 
-      <div className="ui-panel-ink relative min-h-[220px] flex-1 overflow-hidden rounded-[24px]">
+      <div className="ui-panel-ink relative min-h-[240px] overflow-hidden rounded-[24px]">
         <FoldForm className="pointer-events-none absolute inset-0 h-full w-full" />
         <div className="relative grid h-full grid-cols-[1fr_1fr_1.1fr] gap-10 px-8 py-6">
           {featured.map((repo) => (
@@ -145,6 +135,6 @@ export const ContributorsPanel: React.FC<ContributorsPanelProps> = ({ overview, 
           </div>
         </div>
       </div>
-    </section>
+    </>
   );
 };

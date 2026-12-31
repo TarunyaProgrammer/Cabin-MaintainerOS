@@ -12,14 +12,15 @@ const isTyping = (target: EventTarget | null): boolean =>
 interface ShortcutHandlers {
   onPalette: () => void;
   onHelp: () => void;
+  onSidebar: () => void;
 }
 
 /** App-wide keys and the commands of the application menu. */
-export const useShortcuts = ({ onPalette, onHelp }: ShortcutHandlers): void => {
+export const useShortcuts = ({ onPalette, onHelp, onSidebar }: ShortcutHandlers): void => {
   const navigate = useNavigate();
   const openItem = useOpenItem();
-  const handlers = useRef({ onPalette, onHelp, navigate, openItem });
-  handlers.current = { onPalette, onHelp, navigate, openItem };
+  const handlers = useRef({ onPalette, onHelp, onSidebar, navigate, openItem });
+  handlers.current = { onPalette, onHelp, onSidebar, navigate, openItem };
 
   useEffect(() => {
     const runCommand = (command: string) => {
@@ -42,6 +43,11 @@ export const useShortcuts = ({ onPalette, onHelp }: ShortcutHandlers): void => {
     let chordUntil = 0;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === 'b') {
+        event.preventDefault();
+        handlers.current.onSidebar();
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !hasMenu) {
         const command = { k: 'palette', r: 'refresh', ',': 'settings' }[event.key];
         if (command) {

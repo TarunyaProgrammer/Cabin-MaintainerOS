@@ -6,8 +6,7 @@ import { getPeriod, parsePeriodKind, suggestPeriodKind, type PeriodKind } from '
 import { useCabinStore } from '../../store';
 import { useWorkspaceStore } from '../../workspace-store';
 import { EmptyState } from '../ui/EmptyState';
-import { ContributorsPanel } from './ContributorsPanel';
-import { MergedPanel } from './MergedPanel';
+import { GlancePanel } from './GlancePanel';
 import { RepositoriesPanel } from './RepositoriesPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { UpNextPanel } from './UpNextPanel';
@@ -22,7 +21,7 @@ const Skeleton: React.FC = () => (
         <div key={width} className="ui-skeleton h-7" style={{ width: `${width}%`, marginLeft: `${80 - width}%` }} />
       ))}
     </div>
-    {['merged', 'next', 'repos', 'people'].map((area) => (
+    {['next', 'repos', 'glance'].map((area) => (
       <div key={area} style={{ gridArea: area }} className="ui-panel min-h-[240px] space-y-4 p-6" aria-hidden>
         <div className="ui-skeleton h-4 w-1/2" />
         <div className="ui-skeleton h-4 w-1/4" />
@@ -80,6 +79,7 @@ export const Dashboard: React.FC = () => {
 
   return (
     <div className="dashboard">
+      <UpNextPanel now={now} />
       <TimelinePanel
         repositories={visible}
         pulls={pulls}
@@ -89,10 +89,8 @@ export const Dashboard: React.FC = () => {
         onKind={changeKind}
         onOffset={setOffset}
       />
-      <MergedPanel pulls={pulls} period={period} offset={offset} now={now} truncated={overview.historyTruncated} />
-      <UpNextPanel now={now} />
       <RepositoriesPanel repositories={visible} hiddenCount={hidden.length} />
-      <ContributorsPanel overview={overview} repositories={visible} now={now} />
+      <GlancePanel overview={overview} repositories={visible} period={period} offset={offset} now={now} />
     </div>
   );
 };

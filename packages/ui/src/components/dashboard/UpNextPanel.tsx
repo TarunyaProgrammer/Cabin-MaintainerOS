@@ -1,10 +1,11 @@
 import React from 'react';
-import { ArrowRight, Check, ListTodo } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Check } from 'lucide-react';
 import type { InboxItem, NextAction } from '@cabin/shared';
 import { useInboxItems, useOpenItem } from '../../hooks';
 import { useInboxStore } from '../../inbox-store';
-import { relativeAge, repositoryName } from '../../lib/inbox';
-import { pickUpNext } from '../../lib/snooze';
+import { itemKey, relativeAge, repositoryName } from '../../lib/inbox';
+import { orderByUrgency } from '../../lib/snooze';
 import { SnoozeMenu } from '../inbox/SnoozeMenu';
 import { Avatar } from '../ui/Avatar';
 import { RingForm } from './shapes';
@@ -18,28 +19,24 @@ const ACTION_TEXT: Partial<Record<NextAction, string>> = {
 const onInkButton =
   'ui-focus-ink inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-[13px] leading-5 transition-colors';
 
+const MAX_QUEUED = 9;
+
 const NextItem: React.FC<{ item: InboxItem; now: number }> = ({ item, now }) => {
   const openItem = useOpenItem();
+  const size = `${item.changedFileCount} ${item.changedFileCount === 1 ? 'file' : 'files'}, +${item.additions.toLocaleString()} -${item.deletions.toLocaleString()}`;
   return (
-    <>
-      <div className="relative mt-auto min-h-0 space-y-2">
-        <p className="line-clamp-2 break-words text-[17px] leading-snug">
-          <bdi>{item.title}</bdi>
-        </p>
-        <p className="line-clamp-2 break-words text-onInkMuted">{item.nextActionReason}</p>
-        <p className="truncate text-xs text-onInkMuted">
-          {repositoryName(item).split('/')[1]} #{item.number}, {item.changedFileCount}{' '}
-          {item.changedFileCount === 1 ? 'file' : 'files'}, +{item.additions.toLocaleString()} -{item.deletions.toLocaleString()}
-        </p>
-      </div>
-      <div className="relative mt-3 flex items-center gap-2.5 border-t border-onInk/25 pt-3">
-        <Avatar login={item.author} url={item.authorAvatarUrl} size={32} />
-        <span className="min-w-0 leading-tight">
-          <span className="block truncate">{item.author}</span>
-          <span className="block text-xs text-onInkMuted">{relativeAge(item.createdAt, now)}</span>
+    <div className="relative">
+      <div className="flex items-center gap-2.5 text-onInkMuted" title={size}>
+        <Avatar login={item.author} url={item.authorAvatarUrl} size={28} />
+        <span className="min-w-0 truncate">
+          <span className="text-onInk">{item.author}</span>, {relativeAge(item.createdAt, now)}
         </span>
       </div>
-      <div className="relative mt-3 flex gap-2">
+      <p className="mt-3 line-clamp-3 break-words text-[21px] leading-[1.25] tracking-[-0.015em]">
+        <bdi>{item.title}</bdi>
+      </p>
+      <p className="mt-2 line-clamp-2 break-words text-onInkMuted">{item.nextActionReason}</p>
+      <div className="mt-4 flex gap-2">
         <button
           type="button"
           onClick={() => openItem(item, true)}
@@ -53,33 +50,60 @@ const NextItem: React.FC<{ item: InboxItem; now: number }> = ({ item, now }) => 
           Later
         </SnoozeMenu>
       </div>
-    </>
+    </div>
+  );
+};
+
+/** What follows, one line each. The list gives way first when the panel is short. */
+const Queue: React.FC<{ items: InboxItem[]; total: number }> = ({ items, total }) => {
+  const openItem = useOpenItem();
+  return (
+    <div className="relative mt-5 flex min-h-0 flex-1 flex-col border-t border-onInk/20 pt-3">
+      <h3 className="pb-1 text-xs font-normal text-onInkMuted">Then</h3>
+      <ul className="-mx-2 min-h-0 overflow-y-auto">
+        {items.map((item) => (
+          <li key={itemKey(item)}>
+            <button
+              type="button"
+              onClick={() => openItem(item)}
+              title={`${repositoryName(item)} #${item.number}\n${item.nextActionReason}`}
+              className="ui-focus-ink flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-onInk/10"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                <bdi>{item.title}</bdi>
+              </span>
+              <span className="shrink-0 text-xs text-onInkMuted">{(ACTION_TEXT[item.nextAction] ?? 'Open').replace('…', '')}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Link to="/inbox" className="ui-focus-ink mt-3 shrink-0 self-start rounded underline-offset-4 hover:underline">
+        Open inbox ({total})
+      </Link>
+    </div>
   );
 };
 
 export const UpNextPanel: React.FC<{ now: number }> = ({ now }) => {
   const { needsYou, snoozed } = useInboxItems();
   const loaded = useInboxStore((state) => Boolean(state.snapshot?.fetchedAt));
-  const item = pickUpNext(needsYou);
+  const [item, ...rest] = orderByUrgency(needsYou);
 
   return (
-    <section style={{ gridArea: 'next' }} aria-labelledby="next-title" className="ui-panel-ink relative flex min-h-0 flex-col overflow-hidden px-6 pb-5 pt-6">
-      <RingForm className="pointer-events-none absolute left-1/2 top-0 w-[min(94%,300px)] -translate-x-1/2 opacity-80" />
-      {/* Keeps the text on plain black whatever the drawing does behind it. */}
-      <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-ink from-40% via-ink/85 to-transparent" aria-hidden />
-      <div className="relative flex items-center gap-2.5">
-        <ListTodo className="h-[18px] w-[18px]" strokeWidth={1.35} aria-hidden />
-        <h2 id="next-title" className="text-[17px] font-normal tracking-[-0.01em]">
-          Up next
-        </h2>
-        {needsYou.length > 1 && <span className="ml-auto text-xs tabular-nums text-onInkMuted">1 of {needsYou.length}</span>}
-      </div>
+    <section style={{ gridArea: 'next' }} aria-labelledby="next-title" className="ui-panel-ink relative flex min-h-0 flex-col overflow-hidden p-6">
+      <RingForm className="pointer-events-none absolute -right-16 -top-24 w-[300px] opacity-50" />
+      <h2 id="next-title" className="relative mb-5 text-[17px] font-normal tracking-[-0.01em]">
+        Up next
+      </h2>
       {item ? (
-        <NextItem key={`${item.repo}#${item.number}`} item={item} now={now} />
+        <>
+          <NextItem key={itemKey(item)} item={item} now={now} />
+          {rest.length > 0 && <Queue items={rest.slice(0, MAX_QUEUED)} total={needsYou.length} />}
+        </>
       ) : (
         <div className="relative mt-auto space-y-2">
           {loaded && <Check className="h-6 w-6" strokeWidth={1.25} aria-hidden />}
-          <p className="text-[17px]">{loaded ? 'Nothing needs you' : 'Loading your inbox…'}</p>
+          <p className="text-[21px]">{loaded ? 'Nothing needs you' : 'Loading your inbox…'}</p>
           {loaded && (
             <p className="text-onInkMuted">
               {snoozed.length > 0

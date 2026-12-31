@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, FolderGit2, GitPullRequest, LayoutGrid } from 'lucide-react';
+import { Check, ChevronDown, GitPullRequest, LayoutGrid } from 'lucide-react';
 import type { RepoOverview } from '@cabin/shared';
 import { useInboxItems } from '../../hooks';
 import { useInboxStore } from '../../inbox-store';
@@ -12,6 +12,10 @@ import { RepoReorderList } from '../repos/RepoReorderList';
 import { Popover } from '../ui/Popover';
 
 const FILTERS: Record<RepoFilter, string> = { all: 'All repositories', starred: 'Starred', needs_me: 'Needs me' };
+
+/** Drag handle and menu stay out of the way until the row is pointed at, focused or its menu is open. */
+const REVEAL =
+  'flex shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100';
 
 const EMPTY_TEXT: Record<RepoFilter, string> = {
   all: 'You own no repositories that are visible here.',
@@ -32,17 +36,14 @@ export const RepositoriesPanel: React.FC<RepositoriesPanelProps> = ({ repositori
 
   return (
     <section style={{ gridArea: 'repos' }} aria-label="Repositories" className="ui-panel flex min-h-0 flex-col overflow-hidden pt-4">
-      <div className="flex items-center gap-1 px-4 pb-3">
+      <div className="flex items-center gap-1 px-4 pb-2">
         <Popover
           label="Filter repositories"
           align="start"
           trigger={(props) => (
-            <button type="button" {...props} className="ui-focus group flex items-center gap-2.5 rounded-full pr-3 text-zinc-900">
-              <span className="ui-disc h-12 w-12 transition-colors group-hover:bg-zinc-700">
-                <FolderGit2 className="h-[18px] w-[18px]" strokeWidth={1.4} aria-hidden />
-              </span>
-              <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
+            <button type="button" {...props} className="ui-focus flex items-center gap-2 rounded-full px-2 py-1 text-[17px] tracking-[-0.01em] text-zinc-900">
               {FILTERS[filter]}
+              <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden />
             </button>
           )}
         >
@@ -84,19 +85,18 @@ export const RepositoriesPanel: React.FC<RepositoriesPanelProps> = ({ repositori
           <RepoReorderList
             repositories={shown}
             label={FILTERS[filter]}
-            className="space-y-2.5"
-            rowClassName="ui-capsule flex h-[52px] items-center gap-1 bg-surface/40 pl-2 pr-2.5 hover:bg-surface/90"
+            className="space-y-0.5"
+            rowClassName="group/row flex h-11 items-center gap-1 rounded-full pl-0.5 pr-1.5 transition-colors hover:bg-surface"
             renderRow={(repo, handle, move) => {
               const id = repoId(repo);
               const needs = needsYouByRepo.get(id.toLowerCase()) ?? 0;
               return (
                 <>
-                  {handle}
                   <StarButton id={id} />
-                  <span className="min-w-0 flex-1 truncate pl-0.5 text-zinc-900" title={repo.description || id}>
+                  <span className="min-w-0 truncate pl-1 pr-1 text-zinc-900" title={repo.description || id}>
                     {repo.repo}
                   </span>
-                  {repo.openPullRequests > 0 && (
+                  {needs === 0 && repo.openPullRequests > 0 && (
                     <span className="flex items-center gap-1 text-xs tabular-nums text-zinc-700" title={`${repo.openPullRequests} open pull requests`}>
                       <GitPullRequest className="h-3.5 w-3.5" strokeWidth={1.4} aria-hidden />
                       {repo.openPullRequests}
@@ -114,7 +114,10 @@ export const RepositoriesPanel: React.FC<RepositoriesPanelProps> = ({ repositori
                       <span className="sr-only"> need you, open the inbox for {id}</span>
                     </Link>
                   )}
-                  <RepoMenu repo={repo} onMove={move} />
+                  <span className={`${REVEAL} ml-auto`}>
+                    {handle}
+                    <RepoMenu repo={repo} onMove={move} />
+                  </span>
                 </>
               );
             }}
