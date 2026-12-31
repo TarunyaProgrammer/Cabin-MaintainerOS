@@ -1,6 +1,8 @@
-import { GitService } from '@cabin/git';
+import * as fs from 'fs';
+import * as path from 'path';
+import { CheckoutResult, GitService } from '@cabin/git';
 import { GitHubService } from '@cabin/github';
-import { CheckStatus, DiscussionSummary, RepositoryContext, WorkerLog } from '@cabin/shared';
+import { CheckStatus, DiscussionSummary, RepositoryContext } from '@cabin/shared';
 
 // Base Worker Interface
 export interface WorkerResult<T> {
@@ -18,27 +20,24 @@ export class GitWorker {
     owner: string,
     repoName: string,
     localPath: string,
-    branchName: string,
-    prNumber?: number,
-    targetBranch: string = 'main'
-  ): Promise<WorkerResult<{ localPath: string }>> {
+    prNumber: number,
+    targetBranch: string,
+    expectedHeadSha?: string
+  ): Promise<WorkerResult<{ localPath: string } & CheckoutResult>> {
     const startTime = Date.now();
     try {
-      const fs = require('fs');
-      const repoExists = fs.existsSync(localPath) && fs.existsSync(require('path').join(localPath, '.git'));
-      
-      if (!repoExists) {
-        await this.gitService.cloneRepository(owner, repoName, localPath);
-      } else {
+      if (fs.existsSync(path.join(localPath, '.git'))) {
         await this.gitService.fetchLatest(localPath);
+      } else {
+        await this.gitService.cloneRepository(owner, repoName, localPath);
       }
 
-      await this.gitService.checkoutPRBranch(localPath, branchName, prNumber, targetBranch);
+      const checkout = await this.gitService.checkoutPullRequest(localPath, prNumber, targetBranch, expectedHeadSha);
 
       return {
         status: 'success',
         durationMs: Date.now() - startTime,
-        data: { localPath },
+        data: { localPath, ...checkout },
       };
     } catch (err: any) {
       return {
@@ -84,6 +83,41 @@ export interface CIDetail {
   url?: string;
 }
 
+// Most severe first: the overall status is the worst one seen.
+const CI_SEVERITY: CheckStatus[] = ['failed', 'pending', 'unknown', 'passed'];
+
+function worstStatus(a: CheckStatus, b: CheckStatus): CheckStatus {
+  return CI_SEVERITY.indexOf(a) <= CI_SEVERITY.indexOf(b) ? a : b;
+}
+
+function checkRunStatus(status: string, conclusion: string | null): CheckStatus {
+  if (status !== 'completed') return 'pending';
+  switch (conclusion) {
+    case 'success':
+    case 'neutral':
+    case 'skipped':
+      return 'passed';
+    case 'failure':
+    case 'timed_out':
+    case 'cancelled':
+    case 'startup_failure':
+      return 'failed';
+    // action_required waits for a maintainer; stale means GitHub gave up on a run that never finished.
+    case 'action_required':
+    case 'stale':
+      return 'pending';
+    default:
+      return 'unknown';
+  }
+}
+
+function commitStateStatus(state: string): CheckStatus {
+  if (state === 'success') return 'passed';
+  if (state === 'failure' || state === 'error') return 'failed';
+  if (state === 'pending') return 'pending';
+  return 'unknown';
+}
+
 // 3. CI Worker
 export class CIWorker {
   constructor(private githubService: GitHubService) {}
@@ -106,11 +140,7 @@ export class CIWorker {
             conclusion: run.conclusion || 'no conclusion',
             url: run.html_url || undefined,
           });
-          if (run.conclusion === 'failure' || run.conclusion === 'timed_out' || run.conclusion === 'action_required') {
-            finalStatus = 'failed';
-          } else if (run.status === 'in_progress' || run.status === 'queued') {
-            if (finalStatus !== 'failed') finalStatus = 'pending';
-          }
+          finalStatus = worstStatus(finalStatus, checkRunStatus(run.status, run.conclusion));
         }
       }
 
@@ -124,11 +154,7 @@ export class CIWorker {
             conclusion: st.state,
             url: st.target_url || undefined,
           });
-          if (st.state === 'failure' || st.state === 'error') {
-            finalStatus = 'failed';
-          } else if (st.state === 'pending') {
-            if (finalStatus !== 'failed') finalStatus = 'pending';
-          }
+          finalStatus = worstStatus(finalStatus, commitStateStatus(st.state));
         }
       }
 
@@ -195,37 +221,40 @@ export class MergeWorker {
   }
 }
 
+function hasSignOff(message: string): boolean {
+  return message.split(/\r?\n/).some((line) => {
+    const trailer = /^Signed-off-by:(.*)$/i.exec(line.trimEnd());
+    const identity = trailer && /^([^<>]+)<[^<>\s@]+@[^<>\s@]+>$/.exec(trailer[1].trim());
+    return Boolean(identity && identity[1].trim());
+  });
+}
+
 // 5. DCO Worker
 export class DCOWorker {
   constructor(private gitService: GitService) {}
 
   async run(
     localPath: string,
-    prBranch: string,
-    targetBranch: string = 'main'
+    mergeBase: string,
+    headSha: string
   ): Promise<WorkerResult<{ dcoStatus: CheckStatus; unsignedCommits: string[] }>> {
     const startTime = Date.now();
     try {
-      const commits = await this.gitService.getCommitLog(localPath, prBranch, targetBranch);
-      const unsignedCommits: string[] = [];
+      const commits = await this.gitService.getCommitLog(localPath, mergeBase, headSha);
+      const authoredCommits = commits.filter((commit) => commit.parents.length < 2);
+      const unsignedCommits = authoredCommits
+        .filter((commit) => !hasSignOff(commit.body))
+        .map((commit) => `${commit.hash.substring(0, 7)}: ${commit.message} (Author: ${commit.author_name})`);
 
-      for (const commit of commits) {
-        const message = commit.message || '';
-        const body = commit.body || '';
-        const fullText = `${message}\n${body}`;
-
-        // Look for: Signed-off-by: Name <email>
-        const hasDco = /Signed-off-by:\s+([^<]+)\s+<([^>]+)>/i.test(fullText);
-        if (!hasDco) {
-          unsignedCommits.push(`${commit.hash.substring(0, 7)}: ${commit.message} (Author: ${commit.author_name})`);
-        }
-      }
+      let dcoStatus: CheckStatus = 'passed';
+      if (authoredCommits.length === 0) dcoStatus = 'unknown';
+      else if (unsignedCommits.length > 0) dcoStatus = 'failed';
 
       return {
         status: 'success',
         durationMs: Date.now() - startTime,
         data: {
-          dcoStatus: unsignedCommits.length === 0 ? 'passed' : 'failed',
+          dcoStatus,
           unsignedCommits,
         },
       };
@@ -233,6 +262,7 @@ export class DCOWorker {
       return {
         status: 'failed',
         durationMs: Date.now() - startTime,
+        data: { dcoStatus: 'unknown', unsignedCommits: [] },
         error: `DCOWorker failed: ${err.message}`,
       };
     }
@@ -247,14 +277,16 @@ export class DiscussionWorker {
     const startTime = Date.now();
     try {
       const { reviewComments, issueComments, reviews } = await this.githubService.fetchPRComments(owner, repo, prNumber);
-      
+      const threads = await this.githubService.fetchReviewThreads(owner, repo, prNumber);
+
       const requestedChanges: string[] = [];
       const questions: string[] = [];
       const pendingReplies: string[] = [];
-      let resolvedCount = 0;
-      let openCount = 0;
+      const resolvedCount = threads.filter((thread) => thread.isResolved).length;
+      const openCount = threads.length - resolvedCount;
 
-      // Group reviews that requested changes
+      // Each reviewer's latest verdict; plain comments do not change it.
+      const latestVerdicts = new Map<string, (typeof reviews)[number]>();
       const reviewsList: any[] = [];
       for (const rev of reviews) {
         reviewsList.push({
@@ -263,12 +295,21 @@ export class DiscussionWorker {
           submittedAt: rev.submitted_at,
           body: rev.body || undefined
         });
+        if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(rev.state)) {
+          const reviewer = rev.user?.login ?? `deleted-user-review-${rev.id}`;
+          const previous = latestVerdicts.get(reviewer);
+          if (!previous || (rev.submitted_at ?? '') >= (previous.submitted_at ?? '')) {
+            latestVerdicts.set(reviewer, rev);
+          }
+        }
+      }
+      for (const rev of latestVerdicts.values()) {
         if (rev.state === 'CHANGES_REQUESTED') {
-          requestedChanges.push(`Review by ${rev.user?.login}: ${rev.body || 'Please make fixes.'}`);
+          requestedChanges.push(`Review by ${rev.user?.login || 'unknown'}: ${rev.body || 'Please make fixes.'}`);
         }
       }
 
-      // Analyze comments for questions or unresolved threads
+      // Analyze comments for questions
       // Simple heuristic for phase 1: look for question marks in recent comments
       const allComments = [...reviewComments, ...issueComments];
       for (const comment of allComments) {
@@ -277,15 +318,6 @@ export class DiscussionWorker {
         // Count comments containing '?' as questions
         if (body.includes('?')) {
           questions.push(`${comment.user?.login}: ${body}`);
-        }
-
-        // If it's a review comment, check if resolved (Octokit does not give thread-resolution details directly on individual comment object,
-        // but we can increment open/resolved counters based on whether it is an orphan or last comment in its diff path)
-        if ('path' in comment) {
-          // If a comment is newer and contains 'LGTM' or 'Thanks' or 'fixed', count it as tending to resolved
-          const isPossiblyFixed = /fixed|resolved|done|lgtm/i.test(body);
-          if (isPossiblyFixed) resolvedCount++;
-          else openCount++;
         }
       }
 

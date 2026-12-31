@@ -1,5 +1,4 @@
-import * as path from 'path';
-import { GitService } from '@cabin/git';
+import { GitService, resolveRepoPath } from '@cabin/git';
 import { GitHubService } from '@cabin/github';
 import { 
   PullRequest, 
@@ -43,12 +42,11 @@ export class ReviewPipeline {
     owner: string,
     repoName: string,
     prNumber: number,
-    branchName: string,
-    targetBranch: string = 'main',
+    targetBranch: string,
     onProgress: (progress: PipelineProgress) => void
   ): Promise<PipelineResult> {
     const workerLogs: WorkerLog[] = [];
-    const localPath = path.join(this.reposRootDir, owner, repoName);
+    const localPath = resolveRepoPath(this.reposRootDir, owner, repoName);
 
     // Initial Progress
     onProgress({ stepName: 'Initializing review pipeline', progress: 5, status: 'running' });
@@ -72,11 +70,13 @@ export class ReviewPipeline {
 
     const { details: prDetails } = ghRes.data;
     const headSha = prDetails.head.sha;
+    // The caller's value can be a cached one from before the PR was retargeted.
+    const baseBranch = prDetails.base?.ref || targetBranch;
 
     // Step 2: Git Repository Manager (Clone/Fetch/Checkout)
     onProgress({ stepName: 'Preparing local git repository', progress: 40, status: 'running' });
     const gitWorker = new GitWorker(this.gitService);
-    const gitRes = await gitWorker.run(owner, repoName, localPath, branchName, prNumber, targetBranch);
+    const gitRes = await gitWorker.run(owner, repoName, localPath, prNumber, baseBranch, headSha);
     
     workerLogs.push({
       workerName: 'GitWorker',
@@ -86,7 +86,7 @@ export class ReviewPipeline {
       output: gitRes.data,
     });
 
-    if (gitRes.status === 'failed') {
+    if (gitRes.status === 'failed' || !gitRes.data) {
       onProgress({ stepName: 'Git operation failed', progress: 40, status: 'failed' });
       throw new Error(`Pipeline stopped at GitWorker: ${gitRes.error}`);
     }
@@ -124,7 +124,7 @@ export class ReviewPipeline {
     // Step 5: DCO Worker
     onProgress({ stepName: 'Verifying Developer Certificate of Origin (DCO)', progress: 80, status: 'running' });
     const dcoWorker = new DCOWorker(this.gitService);
-    const dcoRes = await dcoWorker.run(localPath, branchName, targetBranch);
+    const dcoRes = await dcoWorker.run(localPath, gitRes.data.mergeBase, gitRes.data.headSha);
     
     workerLogs.push({
       workerName: 'DCOWorker',
@@ -198,8 +198,8 @@ export class ReviewPipeline {
       lastUpdated: prDetails.updated_at,
       aiStatus: 'pending', // Will be run in next step
       reviewStatus: 'pending',
-      branchName,
-      targetBranch: prDetails.base.ref || 'main',
+      branchName: prDetails.head.ref,
+      targetBranch: baseBranch,
       description: prDetails.body || '',
       assignees: prDetails.assignees?.map((a: any) => a.login) || [],
     };

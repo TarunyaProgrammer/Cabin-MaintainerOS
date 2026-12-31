@@ -1,125 +1,221 @@
-import simpleGit, { SimpleGit } from 'simple-git';
 import * as fs from 'fs';
 import * as path from 'path';
+import { GitRunner } from './runner';
+import { assertBranchName, assertCommitSha, assertPrNumber, assertRepoIdentity } from './validation';
+
+export { resolveRepoPath } from './validation';
+
+const DEFAULT_REMOTE_BASE_URL = 'https://github.com';
+const MAX_READ_BYTES = 5 * 1024 * 1024;
+
+export interface GitServiceOptions {
+  /** Overridden in tests only. */
+  remoteBaseUrl?: string;
+}
+
+export interface CommitLogEntry {
+  hash: string;
+  parents: string[];
+  author_name: string;
+  author_email: string;
+  /** Subject line. */
+  message: string;
+  /** Full raw message, including the subject and trailers. */
+  body: string;
+}
+
+export interface CheckoutResult {
+  headSha: string;
+  mergeBase: string;
+}
 
 export class GitService {
-  private token: string;
+  private readonly remoteBaseUrl: string;
+  private readonly git: GitRunner;
 
-  constructor(token: string) {
-    this.token = token;
+  constructor(token: string, options: GitServiceOptions = {}) {
+    this.remoteBaseUrl = (options.remoteBaseUrl ?? DEFAULT_REMOTE_BASE_URL).replace(/\/+$/, '');
+    this.git = new GitRunner({ token, remoteBaseUrl: this.remoteBaseUrl });
   }
 
-  private getGitClient(repoPath?: string): SimpleGit {
-    return simpleGit(repoPath);
-  }
-
-  /**
-   * Clones a repository to a local path. Injects authentication token.
-   */
   async cloneRepository(owner: string, repoName: string, localPath: string): Promise<void> {
-    const dir = path.dirname(localPath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-
-    // Prepare authenticated URL
-    const authUrl = this.token
-      ? `https://x-access-token:${this.token}@github.com/${owner}/${repoName}.git`
-      : `https://github.com/${owner}/${repoName}.git`;
-
-    const git = this.getGitClient();
-    await git.clone(authUrl, localPath);
+    assertRepoIdentity(owner, repoName);
+    const parentDir = path.dirname(path.resolve(localPath));
+    fs.mkdirSync(parentDir, { recursive: true });
+    await this.git.run(
+      [
+        'clone',
+        '--no-checkout',
+        '--no-recurse-submodules',
+        '--',
+        `${this.remoteBaseUrl}/${owner}/${repoName}.git`,
+        path.resolve(localPath),
+      ],
+      { cwd: parentDir, authenticated: true }
+    );
   }
 
-  /**
-   * Fetches latest changes from origin
-   */
   async fetchLatest(localPath: string): Promise<void> {
-    const git = this.getGitClient(localPath);
-    await git.fetch('origin');
-  }
-
-  /**
-   * Checks out the PR branch. If it's a remote branch, tracks it.
-   */
-  async checkoutPRBranch(localPath: string, branchName: string, prNumber?: number, targetBranch: string = 'main'): Promise<void> {
-    const git = this.getGitClient(localPath);
-
-    if (prNumber) {
-      try {
-        // Fetch PR head ref spec to local branch (forcing update).
-        // This works for forks because GitHub exposes refs/pull/PR_NUMBER/head.
-        await git.fetch(['origin', `+refs/pull/${prNumber}/head:refs/heads/${branchName}`]);
-        await git.checkout(branchName);
-        return; // Success!
-      } catch (err: any) {
-        console.warn(`Failed to fetch PR ref spec +refs/pull/${prNumber}/head:refs/heads/${branchName}: ${err.message}. Falling back to standard flow.`);
-      }
-    }
-
-    // Make sure we have the latest branches from origin
-    await git.fetch(['origin', `refs/heads/${branchName}:refs/remotes/origin/${branchName}`]).catch(() => {
-      // Fallback to general fetch if refspec fetch fails
-      return git.fetch('origin');
+    await this.removeStoredCredentials(localPath);
+    await this.git.run(['fetch', '--prune', '--no-recurse-submodules', 'origin'], {
+      cwd: localPath,
+      authenticated: true,
     });
-
-    // Check if the branch exists locally
-    const localBranches = await git.branchLocal();
-    const branchExists = localBranches.all.includes(branchName);
-
-    if (branchExists) {
-      await git.checkout(branchName);
-      await git.pull('origin', branchName).catch(() => {
-        // Ignore pull errors if PR branch is force pushed or tracking isn't matching
-      });
-    } else {
-      // Create local branch tracking origin
-      await git.checkout(['-b', branchName, `origin/${branchName}`]).catch(async () => {
-        // Fallback to checking out raw branch name
-        await git.checkout(branchName);
-      });
-    }
   }
 
   /**
-   * Returns list of commits unique to the PR branch compared to target (e.g. main)
+   * Checks out the exact pull request head, detached. The contributor's branch name is never used:
+   * a fork branch called `main` would otherwise collide with ours.
    */
-  async getCommitLog(localPath: string, prBranch: string, targetBranch: string = 'main'): Promise<any[]> {
-    const git = this.getGitClient(localPath);
-    
-    // We want the equivalent of: git log origin/main..prBranch
-    try {
-      const logResult = await git.log({
-        from: `origin/${targetBranch}`,
-        to: prBranch,
-      });
-      return [...logResult.all];
-    } catch {
-      // Fallback: try relative log of targetBranch..prBranch
-      try {
-        const logResult = await git.log({
-          from: targetBranch,
-          to: prBranch,
-        });
-        return [...logResult.all];
-      } catch {
-        // Fallback: return last 20 commits if we cannot diff
-        const logResult = await git.log({ maxCount: 20 });
-        return [...logResult.all];
-      }
+  async checkoutPullRequest(
+    localPath: string,
+    prNumber: number,
+    targetBranch: string,
+    expectedHeadSha?: string
+  ): Promise<CheckoutResult> {
+    assertPrNumber(prNumber);
+    assertBranchName(targetBranch);
+    if (expectedHeadSha !== undefined) assertCommitSha(expectedHeadSha);
+
+    await this.removeStoredCredentials(localPath);
+
+    const prRef = this.pullRequestRef(prNumber);
+    const targetRef = this.targetRef(targetBranch);
+    await this.git.run(
+      [
+        'fetch',
+        '--no-tags',
+        '--no-recurse-submodules',
+        'origin',
+        `+refs/pull/${prNumber}/head:${prRef}`,
+        `+refs/heads/${targetBranch}:${targetRef}`,
+      ],
+      { cwd: localPath, authenticated: true }
+    );
+
+    const headSha = await this.resolveCommit(localPath, prRef);
+    if (expectedHeadSha !== undefined && headSha !== expectedHeadSha.toLowerCase()) {
+      throw new Error(
+        `Pull request #${prNumber} head is ${headSha}, but GitHub reported ${expectedHeadSha}. ` +
+          'It may have just been updated; prepare the review again.'
+      );
     }
+
+    const mergeBase = (
+      await this.git.run(['merge-base', targetRef, headSha], { cwd: localPath, allowExitCodes: [1] })
+    ).trim();
+    if (!mergeBase) {
+      throw new Error(`Pull request #${prNumber} shares no history with ${targetBranch}.`);
+    }
+
+    await this.git.run(['checkout', '--force', '--detach', '--no-recurse-submodules', headSha], { cwd: localPath });
+    return { headSha, mergeBase };
   }
 
-  /**
-   * Reads the content of a file from the repository
-   */
+  async getPullRequestDiff(localPath: string, prNumber: number, targetBranch: string): Promise<string> {
+    assertPrNumber(prNumber);
+    assertBranchName(targetBranch);
+    return this.git.run(
+      [
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-color',
+        '--submodule=short',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        `${this.targetRef(targetBranch)}...${this.pullRequestRef(prNumber)}`,
+        '--',
+      ],
+      { cwd: localPath }
+    );
+  }
+
+  /** Commits in mergeBase..headSha, newest first, merge commits included. */
+  async getCommitLog(localPath: string, mergeBase: string, headSha: string): Promise<CommitLogEntry[]> {
+    assertCommitSha(mergeBase);
+    assertCommitSha(headSha);
+    const output = await this.git.run(
+      [
+        'log',
+        '--no-show-signature',
+        '--no-color',
+        '--encoding=UTF-8',
+        '--format=tformat:%H%x00%P%x00%an%x00%ae%x00%B%x00',
+        `${mergeBase}..${headSha}`,
+        '--',
+      ],
+      { cwd: localPath }
+    );
+
+    const fields = output.split('\0');
+    const commits: CommitLogEntry[] = [];
+    for (let i = 0; i + 4 < fields.length; i += 5) {
+      const body = fields[i + 4];
+      commits.push({
+        hash: fields[i].trim(),
+        parents: fields[i + 1].split(' ').filter(Boolean),
+        author_name: fields[i + 2],
+        author_email: fields[i + 3],
+        message: body.split('\n', 1)[0],
+        body,
+      });
+    }
+    return commits;
+  }
+
+  /** Returns null for missing files and for any path that leaves the clone, directly or by symlink. */
   async readFileContent(localPath: string, relativeFilePath: string): Promise<string | null> {
-    const fullPath = path.join(localPath, relativeFilePath);
+    if (
+      !relativeFilePath ||
+      relativeFilePath.includes('\0') ||
+      path.isAbsolute(relativeFilePath) ||
+      relativeFilePath.split(/[\\/]/).includes('..')
+    ) {
+      return null;
+    }
     try {
-      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-        return fs.readFileSync(fullPath, 'utf8');
+      const root = fs.realpathSync.native(localPath);
+      const realPath = fs.realpathSync.native(path.join(root, relativeFilePath));
+      const relative = path.relative(root, realPath);
+      const [firstSegment] = relative.split(path.sep);
+      if (path.isAbsolute(relative) || firstSegment === '..' || firstSegment.toLowerCase() === '.git') return null;
+
+      const stats = fs.statSync(realPath);
+      if (!stats.isFile() || stats.size > MAX_READ_BYTES) return null;
+      return fs.readFileSync(realPath, 'utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  private pullRequestRef(prNumber: number): string {
+    return `refs/cabin/pr/${prNumber}`;
+  }
+
+  private targetRef(targetBranch: string): string {
+    return `refs/remotes/origin/${targetBranch}`;
+  }
+
+  private async resolveCommit(localPath: string, ref: string): Promise<string> {
+    const output = await this.git.run(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], {
+      cwd: localPath,
+    });
+    return output.trim();
+  }
+
+  /** Earlier versions cloned with the token inside the remote URL. */
+  private async removeStoredCredentials(localPath: string): Promise<void> {
+    for (const key of ['remote.origin.url', 'remote.origin.pushurl']) {
+      const output = await this.git.run(['config', '--local', '--get-all', key], {
+        cwd: localPath,
+        allowExitCodes: [1],
+      });
+      const urls = output.split('\n').filter(Boolean);
+      const plainUrls = urls.map((url) => url.replace(/^(https?:\/\/)[^/]*@/i, '$1'));
+      if (plainUrls.some((url, index) => url !== urls[index])) {
+        await this.git.run(['config', '--local', '--replace-all', key, plainUrls[0]], { cwd: localPath });
       }
-    } catch {}
-    return null;
+    }
   }
 }
