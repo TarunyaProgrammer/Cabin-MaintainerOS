@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export * from './maintainer';
+export * from './workspace';
 
 // Check & Review Status Enums
 export type CheckStatus = 'passed' | 'failed' | 'pending' | 'unknown';
