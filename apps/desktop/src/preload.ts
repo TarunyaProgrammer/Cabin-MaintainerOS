@@ -1,10 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { Settings, Repository, ReviewSession } from '@cabin/shared';
+// Types only: a sandboxed preload cannot load other modules
+import type { PublicSettings, Repository, ReviewResult, ReviewSession, SettingsUpdate } from '@cabin/shared';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Settings & DB
-  getSettings: (): Promise<Settings> => ipcRenderer.invoke('db:get-settings'),
-  saveSettings: (settings: Partial<Settings>): Promise<void> => ipcRenderer.invoke('db:save-settings', settings),
+  getSettings: (): Promise<PublicSettings> => ipcRenderer.invoke('db:get-settings'),
+  saveSettings: (update: SettingsUpdate): Promise<void> => ipcRenderer.invoke('db:save-settings', update),
 
   // Repositories
   getRepositories: (): Promise<Repository[]> => ipcRenderer.invoke('db:get-repositories'),
@@ -22,23 +23,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
     owner: string,
     repoName: string,
     prNumber: number,
-    branchName: string,
     targetBranch: string
-  ): Promise<any> => ipcRenderer.invoke('review:prepare', owner, repoName, prNumber, branchName, targetBranch),
+  ): Promise<any> => ipcRenderer.invoke('review:prepare', owner, repoName, prNumber, targetBranch),
   
   runAIReview: (
-    prId: string,
-    repoPath: string,
-    prNumber: number
-  ): Promise<any> => ipcRenderer.invoke('review:run-ai', prId, repoPath, prNumber),
+    owner: string,
+    repo: string,
+    prNumber: number,
+    targetBranch: string
+  ): Promise<ReviewResult> => ipcRenderer.invoke('review:run-ai', owner, repo, prNumber, targetBranch),
 
   submitDecision: (
     owner: string,
     repo: string,
     prNumber: number,
     action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
-    commentText: string
-  ): Promise<void> => ipcRenderer.invoke('github:submit-review', owner, repo, prNumber, action, commentText),
+    commentText: string,
+    reviewResult: ReviewResult | null
+  ): Promise<void> =>
+    ipcRenderer.invoke('github:submit-review', owner, repo, prNumber, action, commentText, reviewResult),
 
   addLabels: (owner: string, repo: string, prNumber: number, labels: string[]): Promise<void> =>
     ipcRenderer.invoke('github:add-labels', owner, repo, prNumber, labels),
@@ -57,7 +60,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Utilities
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('util:open-external', url),
-  openLocalFolder: (localPath: string): Promise<void> => ipcRenderer.invoke('util:open-folder', localPath),
+  openLocalFolder: (owner: string, repo: string): Promise<void> => ipcRenderer.invoke('util:open-folder', owner, repo),
   playBeep: (): Promise<void> => ipcRenderer.invoke('util:play-beep'),
 
   // Progress Logging listeners
@@ -79,8 +82,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('github:pending-updated', listener);
   },
 
-  askAntigravity: (repoPath: string, prNumber: number, question: string, context: string): Promise<string> =>
-    ipcRenderer.invoke('review:chat', repoPath, prNumber, question, context),
+  onSyncError: (callback: (message: string) => void) => {
+    const listener = (_event: any, message: string) => callback(message);
+    ipcRenderer.on('github:sync-error', listener);
+    return () => ipcRenderer.removeListener('github:sync-error', listener);
+  },
+
+  askAntigravity: (
+    owner: string,
+    repo: string,
+    prNumber: number,
+    question: string,
+    context: string
+  ): Promise<string> => ipcRenderer.invoke('review:chat', owner, repo, prNumber, question, context),
 
   onAntigravityChatResponse: (callback: (data: string) => void) => {
     const listener = (_event: any, data: string) => callback(data);

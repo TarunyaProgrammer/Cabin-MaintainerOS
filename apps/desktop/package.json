@@ -15,7 +15,8 @@
     "@cabin/github": "*",
     "@cabin/providers": "*",
     "@cabin/review-engine": "*",
-    "@cabin/shared": "*"
+    "@cabin/shared": "*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "electron": "45.8.3",

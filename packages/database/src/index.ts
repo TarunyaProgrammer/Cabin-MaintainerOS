@@ -4,9 +4,25 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Settings, Repository, ReviewSession, PullRequest } from '@cabin/shared';
 
+/** Settings kept as readable rows. The GitHub token is stored separately, as ciphertext. */
+export type StoredSettings = Omit<Settings, 'githubToken'>;
+
+const LEGACY_TOKEN_KEY = 'githubToken';
+const ENCRYPTED_TOKEN_KEY = 'githubTokenEncrypted';
+const STORED_SETTING_KEYS = ['workspacePath', 'antigravityPath', 'theme'] as const;
+
+function parseJson<T>(json: string | null, fallback: T): T {
+  try {
+    return JSON.parse(json || 'null') ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export class CabinDatabase {
   private db: Database<sqlite3.Database, sqlite3.Statement> | null = null;
   private dbPath: string;
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -24,6 +40,10 @@ export class CabinDatabase {
       filename: this.dbPath,
       driver: sqlite3.Database,
     });
+
+    // Overwrite deleted content, so removed secrets do not stay in the file.
+    // Review history must outlive its repository row, so foreign keys are not enforced.
+    await this.db.exec('PRAGMA secure_delete = ON; PRAGMA foreign_keys = OFF;');
 
     // Create tables
     await this.db.exec(`
@@ -91,7 +111,6 @@ export class CabinDatabase {
     const settingsCount = await this.db.get<{ count: number }>('SELECT COUNT(*) as count FROM settings');
     if (settingsCount && settingsCount.count === 0) {
       await this.saveSettings({
-        githubToken: '',
         workspacePath: path.join(process.env.HOME || '', 'Cabin'),
         antigravityPath: '',
         theme: 'dark',
@@ -106,38 +125,91 @@ export class CabinDatabase {
     return this.db;
   }
 
-  async getSettings(): Promise<Settings> {
-    const db = this.getDb();
-    const rows = await db.all<{ key: string; value: string }[]>('SELECT key, value FROM settings');
-    const settingsObj: any = {};
-    for (const row of rows) {
-      settingsObj[row.key] = row.value;
-    }
+  /**
+   * Runs operations one at a time. All calls share one connection, so without this
+   * a concurrent read or write would land inside another call's open transaction.
+   */
+  private exclusive<T>(operation: (db: Database<sqlite3.Database, sqlite3.Statement>) => Promise<T>): Promise<T> {
+    const result = this.queue.then(() => operation(this.getDb()));
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  private transaction<T>(operation: (db: Database<sqlite3.Database, sqlite3.Statement>) => Promise<T>): Promise<T> {
+    return this.exclusive(async (db) => {
+      await db.run('BEGIN IMMEDIATE');
+      try {
+        const result = await operation(db);
+        await db.run('COMMIT');
+        return result;
+      } catch (err) {
+        await db.run('ROLLBACK').catch(() => {});
+        throw err;
+      }
+    });
+  }
+
+  async getSettings(): Promise<StoredSettings> {
+    const rows = await this.exclusive((db) =>
+      db.all<{ key: string; value: string }[]>('SELECT key, value FROM settings')
+    );
+    const settings = new Map(rows.map((row) => [row.key, row.value]));
     return {
-      githubToken: settingsObj.githubToken || '',
-      workspacePath: settingsObj.workspacePath || path.join(process.env.HOME || '', 'Cabin'),
-      antigravityPath: settingsObj.antigravityPath || '',
-      theme: (settingsObj.theme as 'light' | 'dark') || 'dark',
+      workspacePath: settings.get('workspacePath') || path.join(process.env.HOME || '', 'Cabin'),
+      antigravityPath: settings.get('antigravityPath') || '',
+      theme: settings.get('theme') === 'light' ? 'light' : 'dark',
     };
   }
 
-  async saveSettings(settings: Partial<Settings>): Promise<void> {
-    const db = this.getDb();
-    const current = await this.getSettings().catch(() => ({} as Settings));
-    const merged = { ...current, ...settings };
+  async saveSettings(settings: Partial<StoredSettings>): Promise<void> {
+    await this.transaction(async (db) => {
+      for (const key of STORED_SETTING_KEYS) {
+        const value = settings[key];
+        if (value !== undefined) {
+          await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
+        }
+      }
+    });
+  }
 
-    const stmt = await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
-    for (const [key, value] of Object.entries(merged)) {
-      await stmt.run(key, String(value));
-    }
-    await stmt.finalize();
+  private async getSettingValue(key: string): Promise<string | null> {
+    const row = await this.exclusive((db) =>
+      db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)
+    );
+    return row ? row.value : null;
+  }
+
+  async getEncryptedToken(): Promise<string | null> {
+    return this.getSettingValue(ENCRYPTED_TOKEN_KEY);
+  }
+
+  async saveEncryptedToken(ciphertext: string): Promise<void> {
+    await this.exclusive((db) =>
+      db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ENCRYPTED_TOKEN_KEY, ciphertext)
+    );
+  }
+
+  async deleteEncryptedToken(): Promise<void> {
+    await this.exclusive((db) => db.run('DELETE FROM settings WHERE key = ?', ENCRYPTED_TOKEN_KEY));
+  }
+
+  /** Plaintext token written by older versions, or null when there is no such row. */
+  async getLegacyToken(): Promise<string | null> {
+    return this.getSettingValue(LEGACY_TOKEN_KEY);
+  }
+
+  /** Deletes the plaintext token and rebuilds the file, which also clears copies left in free pages. */
+  async purgeLegacyToken(): Promise<void> {
+    await this.exclusive(async (db) => {
+      await db.run('DELETE FROM settings WHERE key = ?', LEGACY_TOKEN_KEY);
+      await db.exec('VACUUM');
+    });
   }
 
   async getRepositories(): Promise<Repository[]> {
-    const db = this.getDb();
-    const rows = await db.all<{ id: string; name: string; owner: string; local_path: string; last_synced_at: string }[]>(
+    const rows = await this.exclusive((db) => db.all<{ id: string; name: string; owner: string; local_path: string; last_synced_at: string }[]>(
       'SELECT id, name, owner, local_path as localPath, last_synced_at as lastSyncedAt FROM repositories'
-    );
+    ));
     return rows.map(r => ({
       id: r.id,
       name: r.name,
@@ -148,25 +220,22 @@ export class CabinDatabase {
   }
 
   async saveRepository(repo: Repository): Promise<void> {
-    const db = this.getDb();
-    await db.run(
+    await this.exclusive((db) => db.run(
       'INSERT OR REPLACE INTO repositories (id, name, owner, local_path, last_synced_at) VALUES (?, ?, ?, ?, ?)',
       repo.id,
       repo.name,
       repo.owner,
       repo.localPath,
       repo.lastSyncedAt || null
-    );
+    ));
   }
 
   async deleteRepository(id: string): Promise<void> {
-    const db = this.getDb();
-    await db.run('DELETE FROM repositories WHERE id = ?', id);
+    await this.exclusive((db) => db.run('DELETE FROM repositories WHERE id = ?', id));
   }
 
   async getReviewSessions(): Promise<ReviewSession[]> {
-    const db = this.getDb();
-    const rows = await db.all<any[]>('SELECT * FROM review_sessions ORDER BY reviewed_at DESC');
+    const rows = await this.exclusive((db) => db.all<any[]>('SELECT * FROM review_sessions ORDER BY reviewed_at DESC'));
     return rows.map(row => ({
       id: row.id,
       prNumber: row.pr_number,
@@ -176,15 +245,22 @@ export class CabinDatabase {
       decision: row.decision,
       reviewedAt: row.reviewed_at,
       aiSummary: row.ai_summary,
-      reviewResult: JSON.parse(row.review_result_json),
-      discussionSummary: JSON.parse(row.discussion_summary_json),
-      workerLogs: JSON.parse(row.worker_logs_json),
+      reviewResult: parseJson(row.review_result_json, null),
+      discussionSummary: parseJson(row.discussion_summary_json, {
+        summary: '',
+        requestedChanges: [],
+        questions: [],
+        pendingReplies: [],
+        resolvedDiscussions: 0,
+        openConversations: 0,
+        reviewsList: [],
+      }),
+      workerLogs: parseJson(row.worker_logs_json, []),
     }));
   }
 
   async saveReviewSession(session: ReviewSession): Promise<void> {
-    const db = this.getDb();
-    await db.run(
+    await this.exclusive((db) => db.run(
       `INSERT OR REPLACE INTO review_sessions 
       (id, pr_number, repository_id, repo_name, repo_owner, decision, reviewed_at, ai_summary, review_result_json, discussion_summary_json, worker_logs_json) 
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -199,12 +275,11 @@ export class CabinDatabase {
       JSON.stringify(session.reviewResult),
       JSON.stringify(session.discussionSummary),
       JSON.stringify(session.workerLogs)
-    );
+    ));
   }
 
   async getCachedPullRequests(): Promise<PullRequest[]> {
-    const db = this.getDb();
-    const rows = await db.all<any[]>('SELECT * FROM cached_pull_requests');
+    const rows = await this.exclusive((db) => db.all<any[]>('SELECT * FROM cached_pull_requests'));
     return rows.map(row => ({
       id: row.id,
       prNumber: row.pr_number,
@@ -215,7 +290,7 @@ export class CabinDatabase {
       author: row.author,
       authorAvatarUrl: row.author_avatar_url || undefined,
       requestedDate: row.requested_date,
-      labels: JSON.parse(row.labels_json || '[]'),
+      labels: parseJson(row.labels_json, []),
       ciStatus: row.ci_status,
       mergeConflictStatus: row.merge_conflict_status,
       dcoStatus: row.dco_status,
@@ -225,80 +300,82 @@ export class CabinDatabase {
       branchName: row.branch_name,
       targetBranch: row.target_branch,
       description: row.description || '',
-      assignees: JSON.parse(row.assignees_json || '[]'),
+      assignees: parseJson(row.assignees_json, []),
     }));
   }
 
   async saveCachedPullRequests(prs: PullRequest[]): Promise<void> {
-    const db = this.getDb();
-    
-    // Load currently cached PRs to preserve non-default review_status and ai_status
-    const existingRows = await db.all<any[]>('SELECT id, review_status, ai_status FROM cached_pull_requests');
-    const existingStatusMap = new Map<string, { reviewStatus: string; aiStatus: string }>();
-    for (const row of existingRows) {
-      existingStatusMap.set(row.id, {
-        reviewStatus: row.review_status,
-        aiStatus: row.ai_status,
-      });
-    }
+    await this.transaction(async (db) => {
+      // Load currently cached PRs to preserve non-default review_status and ai_status
+      const existingRows = await db.all<any[]>('SELECT id, review_status, ai_status FROM cached_pull_requests');
+      const existingStatusMap = new Map<string, { reviewStatus: string; aiStatus: string }>();
+      for (const row of existingRows) {
+        existingStatusMap.set(row.id, {
+          reviewStatus: row.review_status,
+          aiStatus: row.ai_status,
+        });
+      }
 
-    await db.run('DELETE FROM cached_pull_requests');
-    
-    // Deduplicate pull requests to prevent UNIQUE constraint errors
-    const uniquePrs = prs.filter((pr, idx, self) => self.findIndex(p => p.id === pr.id) === idx);
-    
-    if (uniquePrs.length === 0) return;
+      await db.run('DELETE FROM cached_pull_requests');
 
-    const stmt = await db.prepare(`
-      INSERT INTO cached_pull_requests (
-        id, pr_number, repository_id, repo_name, repo_owner, title, author, author_avatar_url, 
-        requested_date, labels_json, ci_status, merge_conflict_status, dco_status, last_updated, 
-        ai_status, review_status, branch_name, target_branch, description, assignees_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+      // Deduplicate pull requests to prevent UNIQUE constraint errors
+      const uniquePrs = prs.filter((pr, idx, self) => self.findIndex(p => p.id === pr.id) === idx);
 
-    for (const pr of uniquePrs) {
-      const existing = existingStatusMap.get(pr.id);
-      const reviewStatus = existing && existing.reviewStatus !== 'pending' ? existing.reviewStatus : pr.reviewStatus;
-      const aiStatus = existing && existing.aiStatus !== 'pending' ? existing.aiStatus : pr.aiStatus;
+      if (uniquePrs.length === 0) return;
 
-      await stmt.run(
-        pr.id,
-        pr.prNumber,
-        pr.repositoryId,
-        pr.repoName,
-        pr.repoOwner,
-        pr.title,
-        pr.author,
-        pr.authorAvatarUrl || null,
-        pr.requestedDate,
-        JSON.stringify(pr.labels),
-        pr.ciStatus,
-        pr.mergeConflictStatus,
-        pr.dcoStatus,
-        pr.lastUpdated,
-        aiStatus,
-        reviewStatus,
-        pr.branchName,
-        pr.targetBranch,
-        pr.description || null,
-        JSON.stringify(pr.assignees || [])
-      );
-    }
-    await stmt.finalize();
+      const stmt = await db.prepare(`
+        INSERT INTO cached_pull_requests (
+          id, pr_number, repository_id, repo_name, repo_owner, title, author, author_avatar_url, 
+          requested_date, labels_json, ci_status, merge_conflict_status, dco_status, last_updated, 
+          ai_status, review_status, branch_name, target_branch, description, assignees_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      try {
+        for (const pr of uniquePrs) {
+          const existing = existingStatusMap.get(pr.id);
+          const reviewStatus = existing && existing.reviewStatus !== 'pending' ? existing.reviewStatus : pr.reviewStatus;
+          const aiStatus = existing && existing.aiStatus !== 'pending' ? existing.aiStatus : pr.aiStatus;
+
+          await stmt.run(
+            pr.id,
+            pr.prNumber,
+            pr.repositoryId,
+            pr.repoName,
+            pr.repoOwner,
+            pr.title,
+            pr.author,
+            pr.authorAvatarUrl || null,
+            pr.requestedDate,
+            JSON.stringify(pr.labels),
+            pr.ciStatus,
+            pr.mergeConflictStatus,
+            pr.dcoStatus,
+            pr.lastUpdated,
+            aiStatus,
+            reviewStatus,
+            pr.branchName,
+            pr.targetBranch,
+            pr.description || null,
+            JSON.stringify(pr.assignees || [])
+          );
+        }
+      } finally {
+        await stmt.finalize();
+      }
+    });
   }
 
   async clearCachedPullRequests(): Promise<void> {
-    const db = this.getDb();
-    await db.run('DELETE FROM cached_pull_requests');
+    await this.exclusive((db) => db.run('DELETE FROM cached_pull_requests'));
   }
 
   async updateCachedPullRequestStatus(id: string, reviewStatus: string): Promise<void> {
-    const db = this.getDb();
-    await db.run('UPDATE cached_pull_requests SET review_status = ? WHERE id = ?', reviewStatus, id);
+    await this.exclusive((db) => db.run('UPDATE cached_pull_requests SET review_status = ? WHERE id = ?', reviewStatus, id));
   }
 
   async close(): Promise<void> {
+    await this.queue;
     if (this.db) {
       await this.db.close();
       this.db = null;

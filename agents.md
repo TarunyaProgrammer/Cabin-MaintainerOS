@@ -7,7 +7,9 @@
     "entry": "src/main.ts",
     "preload": "src/preload.ts",
     "type": "Electron Main Process",
-    "privilege": "Full Node.js API (fs, child_process, sqlite3, simple-git)"
+    "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
+    "ipc": "src/ipc/{settings,reviews,github,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
+    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/review-history.ts, src/window.ts, src/validators.ts"
   },
   "packages/ui": {
     "type": "React Frontend",
@@ -33,7 +35,7 @@
   "packages/git": {
     "type": "Git CLI Client",
     "file": "src/index.ts",
-    "library": "simple-git"
+    "library": "git executable through execFile (src/runner.ts), never a shell"
   },
   "packages/workers": {
     "type": "Static Analysis Pipeline Units",
@@ -55,44 +57,65 @@
 
 ## LIFECYCLES & FLOWS
 ### Sync Loop
-`apps/desktop/src/main.ts` -> 3s post-boot -> repeat every 30m.
-Throttle: minimum 2m window unless `force=true`.
-`GitHubService.fetchAssignedReviews()` -> DB write (`cached_pull_requests`) -> Emit `github:pending-updated`.
+`apps/desktop/src/main.ts` -> 3s post-boot -> repeat every 10m.
+Throttle: minimum 2m window unless `force=true`. Callers that arrive during a sync share its promise.
+`GitHubService.fetchAssignedReviews()` -> one transaction replaces `cached_pull_requests` -> Emit `github:pending-updated`.
+* Two GraphQL searches, deduplicated: `involves:LOGIN` and `user:LOGIN`. Both exclude PRs authored by the user.
+* PRs on repositories the user owns are always included. Others need fresh activity, a review request or an assignment.
+* A failed sync never touches the cache. Forced: `fetchPendingReviews` rejects. Background: emit `github:sync-error`.
 
 ### Context Pipeline
 `ReviewPipeline.execute()` sequence:
 1. `GitHubWorker` (15%): Fetches PR details, commits, changed files via `githubService`.
-2. `GitWorker` (40%): Clones/Fetches target branch, checkouts branch, handles forks via `+refs/pull/PR_NUMBER/head:refs/heads/branchName`.
-3. `CIWorker` (55%): Combined status (Octokit `getCombinedStatusForRef`) and check runs (`listForRef`). Statuses: `passed` | `failed` | `pending` | `unknown`.
+2. `GitWorker` (40%): Clones without checkout, fetches `+refs/pull/PR_NUMBER/head:refs/cabin/pr/PR_NUMBER` and the target branch, verifies the head SHA, then checks it out detached. The contributor's branch name is never used and there is no fallback.
+3. `CIWorker` (55%): Check runs (`listForRef`) and combined status (`getCombinedStatusForRef`), worst one wins. `action_required` and `stale` => `pending`; `cancelled` and `startup_failure` => `failed`; unrecognised => `unknown`. `mapCiStatus` in `packages/github` must follow the same rules.
 4. `MergeWorker` (70%): Validates branch mergeability state (`mergeable`, `mergeable_state`).
-5. `DCOWorker` (80%): Runs git diff logs (`origin/main..prBranch`), parses message & body for `/Signed-off-by:\s+([^<]+)\s+<([^>]+)>/i`.
+5. `DCOWorker` (80%): Reads the commits in `mergeBase..headSha`, parses message & body for `/Signed-off-by:\s+([^<]+)\s+<([^>]+)>/i`.
 6. `DiscussionWorker` (90%): Parses issue comments, reviews, inline comments. Aggregates unresolved conversations, questions (`?`), change requests.
 7. `RepositoryContextWorker` (95%): Extracts `README.md`, `CONTRIBUTING.md`, issue/PR markdown templates.
 Output: Unified JSON metadata payload.
 
+`prepare` and the diff for an AI review share one clone, so main runs them one at a time per `owner/repo` (`KeyedLock`).
+
 ### AI CLI Runner
-`AntigravityProvider.review()`:
-* If `antigravityPath` is `''`, `'mock'`, or `'demo'`: Runs simulation (Functionality, Code Quality, Consistency, Dependencies, Performance, Accessibility, Responsiveness, Security).
-* If path exists: Spawns executable CLI command: `[executablePath] review --pr [prNumber]` (shell=true, env GITHUB_TOKEN).
-* Streams stdout/stderr to frontend via `review:log-update`.
-* Parsing: regex `/\{[\s\S]*\}/` extracts raw JSON. Falls back to markdown line parsing: `- [file:line] description` where severity determines risk level.
+`AntigravityProvider.review({ diff, prNumber, executablePath, onLog })` and `.chat({ prNumber, executablePath, question, context, onLog })`:
+* No simulation. An empty, `mock` or `demo` path throws an error that asks for the CLI path in Settings.
+* Main computes the diff with `GitService.getPullRequestDiff()`. The diff and chat context are passed as untrusted text.
+* Spawns the executable without a shell, in an empty temporary directory, with an allowlisted environment. The GitHub token is never passed.
+* Streams output to the frontend via `review:log-update` / `review:chat-log`.
+
+### Review History
+* A submitted review stores the AI result that the UI passes in, or `null` when no AI review ran. Never invent one.
+* Resolving locally stores the decision `resolved_locally` with a `null` result and does not contact GitHub.
+
+## SECURITY RULES
+* The GitHub token is encrypted with Electron `safeStorage`; only ciphertext is stored (`settings.githubTokenEncrypted`). A plaintext `githubToken` row from an older version is migrated at startup. The renderer only sees `hasGithubToken`.
+* Every IPC handler is registered with `handle()`, which checks the sender and validates all arguments with zod.
+* Never accept a filesystem path from the renderer. Derive it with `resolveRepoPath(reposDir, owner, repo)`.
+* The window is sandboxed, so `preload.ts` may import only types from `@cabin/shared`. Navigation, new windows and permission requests are denied; https links open in the browser.
 
 ## IPC INTERFACE (preload.ts)
 `window.electronAPI`:
-* `getSettings()` -> `db:get-settings` -> `Promise<Settings>`
-* `saveSettings(settings)` -> `db:save-settings` -> `Promise<void>`
+* `getSettings()` -> `db:get-settings` -> `Promise<PublicSettings>`
+* `saveSettings(update: SettingsUpdate)` -> `db:save-settings` -> `Promise<void>` (omitted fields stay, empty `githubToken` removes it)
 * `getRepositories()` -> `db:get-repositories` -> `Promise<Repository[]>`
 * `saveRepository(repo)` -> `db:save-repository` -> `Promise<void>`
 * `deleteRepository(id)` -> `db:delete-repository` -> `Promise<void>`
 * `getReviewSessions()` -> `db:get-review-sessions` -> `Promise<ReviewSession[]>`
 * `fetchPendingReviews(force)` -> `github:fetch-pending` -> `Promise<PullRequest[]>` (returns cached instantly, syncs in background)
-* `prepareReview(owner, repo, pr, branch, target)` -> `review:prepare` -> `Promise<PipelineResult>`
-* `runAIReview(prId, repoPath, prNumber)` -> `review:run-ai` -> `Promise<ReviewResult>`
-* `submitDecision(owner, repo, pr, action, comment)` -> `github:submit-review` -> `Promise<void>`
+* `prepareReview(owner, repo, prNumber, targetBranch)` -> `review:prepare` -> `Promise<PipelineResult>` (`targetBranch` may be empty)
+* `runAIReview(owner, repo, prNumber, targetBranch)` -> `review:run-ai` -> `Promise<ReviewResult>` (main uses the base branch GitHub reports)
+* `askAntigravity(owner, repo, prNumber, question, context)` -> `review:chat` -> `Promise<string>`
+* `submitDecision(owner, repo, prNumber, action, comment, reviewResult | null)` -> `github:submit-review` -> `Promise<void>`
+* `resolveReviewLocally(owner, repo, prNumber, comment)` -> `review:resolve-locally` -> `Promise<void>`
+* `fetchPRDetails(owner, repo, prNumber)` / `getRepoLabels(owner, repo)` / `getRepoAssignees(owner, repo)` -> `github:*`
+* `openExternal(url)` / `openLocalFolder(owner, repo)` / `playBeep()` -> `util:*`
 * `addLabels` / `removeLabel` / `addAssignees` / `removeAssignees` -> Direct Octokit bridges.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update`.
 * `onReviewLog(callback)` -> Listens to `review:log-update`.
 * `onPendingReviewsUpdated(callback)` -> Listens to `github:pending-updated`.
+* `onSyncError(callback)` -> Listens to `github:sync-error`.
+* `onAntigravityChatResponse(callback)` -> Listens to `review:chat-log`.
 
 ## DB SCHEMA (cabin.db)
 ```sql
@@ -102,16 +125,21 @@ CREATE TABLE review_sessions (id TEXT PRIMARY KEY, pr_number INTEGER NOT NULL, r
 CREATE TABLE cached_pull_requests (id TEXT PRIMARY KEY, pr_number INTEGER NOT NULL, repository_id TEXT NOT NULL, repo_name TEXT NOT NULL, repo_owner TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL, author_avatar_url TEXT, requested_date TEXT NOT NULL, labels_json TEXT NOT NULL, ci_status TEXT NOT NULL, merge_conflict_status TEXT NOT NULL, dco_status TEXT NOT NULL, last_updated TEXT NOT NULL, ai_status TEXT NOT NULL, review_status TEXT NOT NULL, branch_name TEXT NOT NULL, target_branch TEXT NOT NULL, description TEXT, assignees_json TEXT);
 ```
 
+* `review_result_json` holds the JSON value `null` when no AI review ran.
+* Foreign keys are not enforced: history must outlive its repository row.
+* All `CabinDatabase` calls run one at a time, because they share a connection with open transactions.
+
 ## BUILD & RUN
 ```bash
 npm install
 npm run build:all
 npm run dev:ui
 npm run dev:desktop
+npx vitest run
 ```
 
 ## STRICT CODING CONSTRAINTS
 * No node module/electron imports in React components. Access main process state exclusively via `window.electronAPI`.
 * Types first: Write schema additions in `packages/shared/src/index.ts`, rebuild `shared`, then implement elsewhere.
-* Fork fallback: Preserve simple-git `+refs/pull/PR_NUMBER/head:refs/heads/branchName` refspec fallback for checkout logic stability.
+* Contributor content is untrusted: git runs through `GitRunner` only, and checkouts stay detached at `refs/cabin/pr/PR_NUMBER`.
 * Database modifications must utilize try-catch ALTER TABLE wrappers in `CabinDatabase.initialize` for seamless schema migrations.
