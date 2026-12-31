@@ -43,7 +43,7 @@ afterEach(() => fs.rm(dir, { recursive: true, force: true }));
 it('refuses when AI is off, or for an unknown tool', async () => {
   await expect(invoke('review:chat', 'o', 'r', 1, 'q', '', 'other')).rejects.toThrow('Invalid arguments');
   aiSettings.aiTool = null;
-  await expect(invoke('review:chat', 'o', 'r', 1, 'q', '', 'antigravity')).rejects.toThrow('AI review is off');
+  await expect(invoke('review:chat', 'o', 'r', 1, 'q', '', 'antigravity')).rejects.toThrow('AI is off');
 });
 
 it('answers questions with the requested tool', async () => {

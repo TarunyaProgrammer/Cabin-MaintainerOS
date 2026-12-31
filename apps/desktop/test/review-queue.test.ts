@@ -128,8 +128,8 @@ it('rejects when nothing could run', async () => {
   token = false;
   await expect(enqueue([1])).rejects.toThrow('No GitHub token');
   token = true;
-  toolError = 'AI review is off.';
-  await expect(enqueue([1])).rejects.toThrow('AI review is off');
+  toolError = 'AI is off.';
+  await expect(enqueue([1])).rejects.toThrow('AI is off');
   expect(queue.list()).toEqual([]);
 });
 

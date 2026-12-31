@@ -66,6 +66,19 @@ export const filterItems = (items: InboxItem[], filters: InboxFilters): InboxIte
   });
 };
 
+/**
+ * What the row has to add to its section. "2 workflow runs need your approval" under "Approve CI", or
+ * "CI passed" under "Merge", would only repeat it.
+ */
+export const rowNote = (item: InboxItem): string | null => {
+  const isRoutine =
+    !item.filesTruncated &&
+    ((item.nextAction === 'approve_ci' && item.sensitiveFiles.length === 0) ||
+      (item.nextAction === 'merge' && item.ciStatus === 'passed' && item.reviewDecision !== 'review_required') ||
+      (item.nextAction === 'review' && item.ciStatus === 'passed' && item.nextActionReason.startsWith('Ready for your review')));
+  return isRoutine ? null : item.nextActionReason;
+};
+
 export interface InboxSection {
   action: NextAction;
   items: InboxItem[];

@@ -253,6 +253,17 @@
     }
   }
 
+  /* Main action of a list row: outlined at rest, solid on the row in use, so one button stands out at a time. */
+  .ui-button-row {
+    @apply rounded-full border border-zinc-900 bg-transparent px-5 py-2.5 text-[13px] font-medium leading-5 text-zinc-900 outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink;
+    transition: background-color 0.16s ease, color 0.16s ease;
+  }
+
+  .ui-row:hover .ui-button-row,
+  .ui-row:focus-within .ui-button-row {
+    @apply border-ink bg-ink text-onInk;
+  }
+
   .ui-text-button {
     @apply rounded px-1 text-[13px] text-zinc-700 underline-offset-4 outline-none hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink disabled:text-zinc-500 disabled:hover:no-underline;
   }

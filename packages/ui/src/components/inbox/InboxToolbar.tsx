@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bookmark, Search, X } from 'lucide-react';
+import { Bookmark, ListFilter, Search, X } from 'lucide-react';
 import { useInboxStore } from '../../inbox-store';
 import { NO_FILTERS } from '../../lib/inbox';
 import { filtersToView, hasFilters, matchingView, viewToFilters } from '../../lib/views';
@@ -61,6 +61,7 @@ export const InboxToolbar: React.FC<{ repositories: string[] }> = ({ repositorie
   const views = useWorkspaceStore((state) => state.prefs.savedViews);
   const updatePrefs = useWorkspaceStore((state) => state.updatePrefs);
   const active = matchingView(views, filters);
+  const filterCount = Number(Boolean(filters.repository)) + Number(filters.hideBots);
 
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -93,31 +94,48 @@ export const InboxToolbar: React.FC<{ repositories: string[] }> = ({ repositorie
           className="ui-input w-full !rounded-full !py-2 !pl-10"
         />
       </div>
-      <select
-        value={filters.repository}
-        onChange={(event) => setFilters({ repository: event.target.value })}
-        aria-label="Repository"
-        className="ui-input max-w-[14rem] !rounded-full !py-2"
-      >
-        <option value="">All repositories</option>
-        {filters.repository && !repositories.includes(filters.repository) && (
-          <option value={filters.repository}>{filters.repository}</option>
+      <Popover
+        label="Filter pull requests"
+        kind="dialog"
+        width={280}
+        trigger={(props) => (
+          <button type="button" {...props} className="ui-focus inline-flex items-center gap-2 rounded-full px-3 py-2 text-zinc-800 hover:bg-zinc-900/[0.06]">
+            <ListFilter className="h-4 w-4" strokeWidth={1.4} aria-hidden />
+            Filter
+            {filterCount > 0 && <span className="ui-count">{filterCount}</span>}
+          </button>
         )}
-        {repositories.map((repository) => (
-          <option key={repository} value={repository}>
-            {repository}
-          </option>
-        ))}
-      </select>
-      <label className="flex cursor-pointer items-center gap-2 text-zinc-800">
-        <input
-          type="checkbox"
-          checked={filters.hideBots}
-          onChange={(event) => setFilters({ hideBots: event.target.checked })}
-          className="ui-focus h-4 w-4"
-        />
-        Hide bots
-      </label>
+      >
+        {() => (
+          <div className="space-y-3 p-2.5">
+            <select
+              value={filters.repository}
+              onChange={(event) => setFilters({ repository: event.target.value })}
+              aria-label="Repository"
+              className="ui-input w-full !py-2"
+            >
+              <option value="">All repositories</option>
+              {filters.repository && !repositories.includes(filters.repository) && (
+                <option value={filters.repository}>{filters.repository}</option>
+              )}
+              {repositories.map((repository) => (
+                <option key={repository} value={repository}>
+                  {repository}
+                </option>
+              ))}
+            </select>
+            <label className="flex cursor-pointer items-center gap-2 text-zinc-800">
+              <input
+                type="checkbox"
+                checked={filters.hideBots}
+                onChange={(event) => setFilters({ hideBots: event.target.checked })}
+                className="ui-focus h-4 w-4"
+              />
+              Hide bots
+            </label>
+          </div>
+        )}
+      </Popover>
       {hasFilters(filters) && !active && <SaveView />}
       {active && (
         <button

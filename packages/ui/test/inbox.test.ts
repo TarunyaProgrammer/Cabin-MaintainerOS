@@ -14,6 +14,7 @@ import {
   relativeAge,
   repositoriesOf,
   revealHiddenCharacters,
+  rowNote,
 } from '../src/lib/inbox';
 import { reviewBackPath, fromInbox } from '../src/lib/routes';
 import { useInboxStore } from '../src/inbox-store';
@@ -240,5 +241,28 @@ describe('store', () => {
     await Promise.all([store().refresh(true), store().refresh(true)]);
     expect(api.refreshInbox).toHaveBeenCalledTimes(1);
     expect(store()).toMatchObject({ refreshing: false, refreshError: null });
+  });
+});
+
+describe('rowNote', () => {
+  it('is silent about what the section already says', () => {
+    expect(rowNote(item(1, { nextAction: 'approve_ci', sensitiveFiles: [], filesTruncated: false }))).toBeNull();
+    expect(rowNote(item(2, { nextAction: 'merge', ciStatus: 'passed', reviewDecision: 'approved' }))).toBeNull();
+    expect(
+      rowNote(item(3, { nextAction: 'review', ciStatus: 'passed', nextActionReason: 'Ready for your review. CI passed.' }))
+    ).toBeNull();
+  });
+
+  it('keeps every warning', () => {
+    const nextActionReason = 'Read this first';
+    const warnings: Partial<InboxItem>[] = [
+      { nextAction: 'approve_ci', sensitiveFiles: ['package.json'] },
+      { nextAction: 'approve_ci', sensitiveFiles: [], filesTruncated: true },
+      { nextAction: 'merge', ciStatus: 'unknown' },
+      { nextAction: 'merge', ciStatus: 'passed', reviewDecision: 'review_required' },
+      { nextAction: 'review', ciStatus: 'passed' },
+      { nextAction: 'waiting_on_contributor' },
+    ];
+    for (const patch of warnings) expect(rowNote(item(1, { ...patch, nextActionReason }))).toBe(nextActionReason);
   });
 });

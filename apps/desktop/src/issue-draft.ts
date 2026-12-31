@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { fetchIssueTemplates, GitHubService } from '@cabin/github';
-import { CliProvider, locateTool } from '@cabin/providers';
+import { CliProvider } from '@cabin/providers';
 import { AiToolId, IssueDraft, IssueDraftSchema, IssueOptions, IssueSnapshot } from '@cabin/shared';
+import { resolveAiTool } from './ai-tool';
 import { SettingsService } from './settings-service';
 
 const TIMEOUT_MS = 3 * 60 * 1000;
@@ -64,10 +65,7 @@ export async function draftIssue(
   deps: IssueDraftDependencies,
   { owner, repo, note, tool: requested }: IssueDraftInput
 ): Promise<IssueDraftResult> {
-  const { aiTool, aiToolPaths } = await deps.settings.getAiSettings();
-  if (!aiTool) throw new Error('AI help is off. Choose a tool in Settings to use it.');
-  const tool = requested ?? aiTool;
-  const executablePath = await locateTool(tool, aiToolPaths[tool]);
+  const { tool, executablePath } = await resolveAiTool(deps.settings, requested);
 
   const client = await deps.getClient();
   const [options, templates, snapshot] = await Promise.all([

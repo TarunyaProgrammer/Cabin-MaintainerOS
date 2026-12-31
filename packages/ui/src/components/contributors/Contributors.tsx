@@ -95,21 +95,22 @@ export const Contributors: React.FC = () => {
 
   return (
     <div className="space-y-4 text-slate-700">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="-mt-2 flex items-center justify-between gap-3">
         <p className="text-slate-600">
-          {snapshot?.fetchedAt ? `Updated ${formatAge(snapshot.fetchedAt, now)}` : 'Who works on your repositories, and where they get in each other\'s way.'}
+          Who works on your repositories, and where they get in each other's way
         </p>
         {hasToken !== false && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center">
             <LimitsPopover />
             <button
               type="button"
               aria-disabled={refreshing}
               onClick={() => !refreshing && void refresh(true)}
-              className="ui-button-secondary flex items-center gap-2 !px-4 !py-2 aria-disabled:cursor-default aria-disabled:opacity-60"
+              aria-label="Refresh contributors"
+              title={snapshot?.fetchedAt ? `Updated ${formatAge(snapshot.fetchedAt, now)}. Refresh now.` : 'Refresh'}
+              className="ui-icon-button"
             >
-              <RefreshCw aria-hidden className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
+              <RefreshCw aria-hidden className={`h-4 w-4 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} strokeWidth={1.4} />
             </button>
           </div>
         )}

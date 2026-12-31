@@ -123,6 +123,8 @@ const JobRow: React.FC<JobRowProps> = ({ job, withRepository, withTool, onRemove
 export const ReviewTray: React.FC = () => {
   const allJobs = useReviewJobsStore((state) => state.jobs);
   const { pathname } = useLocation();
+  // The reply box of an open issue is in this corner
+  const besideIssue = /^\/issues\/./.test(pathname);
   const enteredAt = useMemo(() => Date.now(), [pathname]);
   const hasRoom = useHasRoom();
   // In a small window the review page starts with the pill, until the panel is opened there.
@@ -135,6 +137,12 @@ export const ReviewTray: React.FC = () => {
   const jobs = useMemo(() => trayJobs(allJobs), [allJobs]);
   const visible = jobs.length > 0;
   const active = jobs.filter(isActive);
+
+  // Nothing left to watch, so finished reviews do not keep covering the next page
+  const isIdle = active.length === 0;
+  useEffect(() => {
+    if (isIdle) setShrunk(true);
+  }, [pathname]);
   const frame = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const toggled = useRef(false);
@@ -171,7 +179,7 @@ export const ReviewTray: React.FC = () => {
         {announcement}
       </p>
       {visible && (
-        <div ref={frame} className="fixed bottom-7 right-7 z-30">
+        <div ref={frame} className={`fixed bottom-7 z-30 ${besideIssue ? 'right-[484px] max-[1099px]:hidden' : 'right-7'}`}>
           {shrunk ? (
             <button
               ref={toggle}

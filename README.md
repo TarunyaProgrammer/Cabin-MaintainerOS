@@ -100,7 +100,9 @@ Dev/
 ### 1. Maintainer Workspace
 * **Dashboard**: pull request timeline, merge trend, the next thing to do, and your repositories. Star them and drag them into your own order.
 * **Inbox**: every open pull request on your repositories, sorted by what it needs from you: approve CI, review or merge. Snooze items, keep private notes and merge dependency updates together.
-* **Contributors**: who asked for which issue, inactive claims, overlapping pull requests and an overview of people.
+* **Issues**: what needs your answer, what is free, in progress or in review. Reply, label, assign and close in a side panel or in bulk, and turn a rough note into an issue with AI help.
+* **Background reviews**: select pull requests and let the AI review them while you work elsewhere. A panel on every page shows the progress and the results.
+* **Contributors**: the people behind the work, and pull requests that overlap.
 * **Automation**: rules that suggest comments, labels and assignments. Nothing is sent until you approve that exact suggestion.
 * **Command palette**: `Cmd+K` to jump anywhere, `?` for all shortcuts.
 

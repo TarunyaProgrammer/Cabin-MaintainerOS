@@ -94,7 +94,7 @@ describe('draft', () => {
     await expect(draft()).rejects.toThrow();
     aiTool = null;
     mocks.structured.mockClear();
-    await expect(draft()).rejects.toThrow('AI help is off');
+    await expect(draft()).rejects.toThrow('AI is off');
     expect(mocks.structured).not.toHaveBeenCalled();
   });
 });

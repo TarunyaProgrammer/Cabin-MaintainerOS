@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Loader2, PenLine } from 'lucide-react';
 import type { AiToolId, ItemRef } from '@cabin/shared';
-import { useAiStore } from '../../ai-store';
+import { useAiToolsStore } from '../../ai-tools-store';
 import { useRepositories } from '../../hooks';
 import { useIssuesStore } from '../../issues-store';
 import { TOOL_LABELS } from '../../lib/ai';
@@ -19,12 +19,12 @@ const LINK = 'ui-focus rounded text-zinc-900 underline underline-offset-4';
 const AiDraft: React.FC = () => {
   const { note, drafting, draftError, form, setNote, writeDraft } = useNewIssueStore();
   const defaultTool = useCabinStore((state) => state.settings.aiTool);
-  const tools = useAiStore((state) => state.tools);
+  const tools = useAiToolsStore((state) => state.tools);
   const [picked, setPicked] = useState<AiToolId | null>(null);
   const tool = picked ?? defaultTool;
 
   useEffect(() => {
-    if (defaultTool && tools.length === 0) void useAiStore.getState().detectTools();
+    if (defaultTool && tools.length === 0) void useAiToolsStore.getState().detectTools();
   }, [defaultTool]);
 
   if (!tool) {

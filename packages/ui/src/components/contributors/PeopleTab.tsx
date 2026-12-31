@@ -67,7 +67,7 @@ export const PeopleTab: React.FC<{ snapshot: ContributorSnapshot; policy: Contri
     setSort((current) => ({ key, descending: current.key === key ? !current.descending : key !== 'login' }));
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-appSurface">
+    <div className="ui-panel overflow-x-auto px-2 py-1">
       <table className="w-full text-left">
         <caption className="sr-only">Contributors of the last 180 days</caption>
         <thead className="border-b border-slate-200 text-slate-600">

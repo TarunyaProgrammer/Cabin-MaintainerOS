@@ -11,6 +11,7 @@ import {
   KeyRound,
   Minus,
   RefreshCw,
+  SlidersHorizontal,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import { SelectableAvatar } from './review-jobs/SelectableAvatar';
 import { SelectionBar } from './review-jobs/SelectionBar';
 import { toggleOnKey, useReviewSelection, type RowSelection } from './review-jobs/useReviewSelection';
 import { EmptyState } from './ui/EmptyState';
+import { Popover } from './ui/Popover';
 
 const STATUS_ICONS: Record<CheckStatus, LucideIcon> = { passed: Check, failed: X, pending: CircleDashed, unknown: Minus };
 
@@ -36,13 +38,6 @@ const CI_TEXT: Record<CheckStatus, string> = {
   failed: 'CI failed',
   pending: 'CI running',
   unknown: 'No CI result',
-};
-
-const MERGE_TEXT: Record<CheckStatus, string> = {
-  passed: 'No conflicts',
-  failed: 'Conflicts',
-  pending: 'Checking conflicts',
-  unknown: 'Conflicts unknown',
 };
 
 const refOf = (review: PullRequest) => itemRef(pullRef(review));
@@ -61,10 +56,12 @@ interface QueueRowProps {
   review: PullRequest;
   now: number;
   selection: RowSelection;
+  /** False under a heading that names it. */
+  withRepository: boolean;
   onResolve: () => void;
 }
 
-const QueueRow: React.FC<QueueRowProps> = ({ review, now, selection, onResolve }) => {
+const QueueRow: React.FC<QueueRowProps> = ({ review, now, selection, withRepository, onResolve }) => {
   const navigate = useNavigate();
   const name = `${review.repositoryId} #${review.prNumber}`;
   const ref = useMemo(() => refOf(review), [review]);
@@ -72,7 +69,7 @@ const QueueRow: React.FC<QueueRowProps> = ({ review, now, selection, onResolve }
   return (
     <li
       onKeyDown={(event) => toggleOnKey(event, selection)}
-      className={`group/row flex items-center gap-4 px-5 py-3.5 first:rounded-t-panel last:rounded-b-panel hover:bg-surface ${
+      className={`ui-row group/row flex items-center gap-4 px-5 py-3.5 first:rounded-t-panel last:rounded-b-panel hover:bg-surface ${
         selection.checked ? 'bg-surface' : ''
       }`}
     >
@@ -82,19 +79,16 @@ const QueueRow: React.FC<QueueRowProps> = ({ review, now, selection, onResolve }
           <bdi>{review.title}</bdi>
         </button>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-600">
-          <span>{name}</span>
+          <span>{withRepository ? `${review.repoName} #${review.prNumber}` : `#${review.prNumber}`}</span>
           <span>{review.author}</span>
-          <time dateTime={review.requestedDate}>requested {relativeAge(review.requestedDate, now)}</time>
-          <Status status={review.ciStatus} text={CI_TEXT[review.ciStatus]} />
-          <Status status={review.mergeConflictStatus} text={MERGE_TEXT[review.mergeConflictStatus]} />
+          <time dateTime={review.requestedDate}>{relativeAge(review.requestedDate, now)}</time>
+          {/* Good news is the default, so only what stands in the way is shown. */}
+          {['failed', 'pending'].includes(review.ciStatus) && <Status status={review.ciStatus} text={CI_TEXT[review.ciStatus]} />}
+          {review.mergeConflictStatus === 'failed' && <Status status="failed" text="Conflicts" />}
           <ReviewHint item={ref} />
-          {review.labels.slice(0, 3).map((label) => (
-            <span key={label} className="rounded-full border border-zinc-400 px-2 leading-[18px]">
-              {label}
-            </span>
-          ))}
         </p>
       </div>
+      <span className="ui-reveal flex">
       <button type="button" onClick={onResolve} aria-label={`Resolve ${name} locally`} title="Resolve locally" className="ui-icon-button">
         <Archive className="h-4 w-4" strokeWidth={1.4} aria-hidden />
       </button>
@@ -107,7 +101,8 @@ const QueueRow: React.FC<QueueRowProps> = ({ review, now, selection, onResolve }
       >
         <ArrowUpRight className="h-4 w-4" strokeWidth={1.4} aria-hidden />
       </button>
-      <button type="button" onClick={open} aria-label={`Review ${name}`} className="ui-button-primary !px-4 !py-1.5">
+      </span>
+      <button type="button" onClick={open} aria-label={`Review ${name}`} className="ui-button-row !px-4 !py-1.5">
         Review
       </button>
     </li>
@@ -166,7 +161,7 @@ export const ReviewQueue: React.FC = () => {
   const list = (items: PullRequest[]) => (
     <ul className="ui-panel divide-y divide-zinc-200">
       {items.map((review) => (
-        <QueueRow
+        <QueueRow withRepository={!grouped}
           key={review.id}
           review={review}
           now={now}
@@ -218,29 +213,45 @@ export const ReviewQueue: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Grouping" className="ui-segmented">
-          <button type="button" aria-pressed={grouped} onClick={() => setGrouped(true)}>
-            By repository
+      <div className="-mt-2 flex items-center justify-between gap-3">
+        <p className="text-zinc-700">
+          {pending.length === 0 ? 'Reviews other people asked you for' : `${pending.length} waiting for your review`}
+        </p>
+        <span className="flex">
+          <Popover
+            label="View options"
+            kind="dialog"
+            trigger={(props) => (
+              <button type="button" {...props} aria-label="View options" title="View options" className="ui-icon-button">
+                <SlidersHorizontal className="h-4 w-4" strokeWidth={1.4} aria-hidden />
+              </button>
+            )}
+          >
+            {() => (
+              <div className="space-y-3 p-2.5">
+                <label className="flex cursor-pointer items-center gap-2 text-zinc-900">
+                  <input type="checkbox" checked={grouped} onChange={(event) => setGrouped(event.target.checked)} />
+                  Group by repository
+                </label>
+                <select value={sortBy} onChange={(event) => setSortBy(event.target.value as SortBy)} aria-label="Sort" className="ui-input w-full !py-2">
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="alpha">By title</option>
+                </select>
+              </div>
+            )}
+          </Popover>
+          <button
+            type="button"
+            disabled={loadingReviews}
+            onClick={() => void fetchReviews(true)}
+            aria-label="Refresh the queue"
+            title="Refresh the queue"
+            className="ui-icon-button"
+          >
+            <RefreshCw className={`h-4 w-4 ${loadingReviews ? 'animate-spin' : ''}`} strokeWidth={1.4} aria-hidden />
           </button>
-          <button type="button" aria-pressed={!grouped} onClick={() => setGrouped(false)}>
-            One list
-          </button>
-        </div>
-        <select value={sortBy} onChange={(event) => setSortBy(event.target.value as SortBy)} aria-label="Sort" className="ui-input !rounded-full !py-2">
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-          <option value="alpha">By title</option>
-        </select>
-        <button
-          type="button"
-          disabled={loadingReviews}
-          onClick={() => void fetchReviews(true)}
-          className="ui-button-secondary ml-auto inline-flex items-center gap-2 !px-4 !py-1.5"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loadingReviews ? 'animate-spin' : ''}`} strokeWidth={1.5} aria-hidden />
-          Refresh
-        </button>
+        </span>
       </div>
       {content()}
       <SelectionBar requests={selection.requests} onClear={selection.clear} />

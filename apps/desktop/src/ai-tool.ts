@@ -13,7 +13,7 @@ export async function resolveAiTool(
   requested?: AiToolId
 ): Promise<ResolvedTool> {
   const { aiTool, aiToolPaths } = await settings.getAiSettings();
-  if (!aiTool) throw new Error('AI review is off. Choose a tool in Settings to use it.');
+  if (!aiTool) throw new Error('AI is off. Choose a tool in Settings to use it.');
   const tool = requested ?? aiTool;
   return { tool, executablePath: await locateTool(tool, aiToolPaths[tool]) };
 }
