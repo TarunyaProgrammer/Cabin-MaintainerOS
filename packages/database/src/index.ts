@@ -7,12 +7,18 @@ import {
   AiToolPathsSchema,
   PullRequest,
   Repository,
+  ReviewJob,
   ReviewSession,
   Settings,
 } from '@cabin/shared';
 
 /** Settings kept as readable rows. The GitHub token is stored separately, as ciphertext. */
 export type StoredSettings = Omit<Settings, 'githubToken'>;
+
+export interface StoredReviewJob extends ReviewJob {
+  /** Waiting jobs start in ascending order. */
+  position: number;
+}
 
 const LEGACY_TOKEN_KEY = 'githubToken';
 const ENCRYPTED_TOKEN_KEY = 'githubTokenEncrypted';
@@ -112,6 +118,26 @@ export class CabinDatabase {
         target_branch TEXT NOT NULL,
         description TEXT,
         assignees_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS review_jobs (
+        id TEXT PRIMARY KEY,
+        position INTEGER NOT NULL,
+        repo_owner TEXT NOT NULL,
+        repo_name TEXT NOT NULL,
+        pr_number INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        author TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        state TEXT NOT NULL,
+        head_sha TEXT,
+        outdated INTEGER NOT NULL,
+        queued_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT,
+        result_json TEXT NOT NULL,
+        error TEXT,
+        seen INTEGER NOT NULL
       );
     `);
 
@@ -437,6 +463,59 @@ export class CabinDatabase {
 
   async updateCachedPullRequestStatus(id: string, reviewStatus: string): Promise<void> {
     await this.exclusive((db) => db.run('UPDATE cached_pull_requests SET review_status = ? WHERE id = ?', reviewStatus, id));
+  }
+
+  async getReviewJobs(): Promise<StoredReviewJob[]> {
+    const rows = await this.exclusive((db) => db.all<any[]>('SELECT * FROM review_jobs ORDER BY position'));
+    return rows.map((row) => ({
+      id: row.id,
+      position: row.position,
+      ref: { owner: row.repo_owner, repo: row.repo_name, number: row.pr_number },
+      title: row.title,
+      author: row.author,
+      tool: row.tool,
+      state: row.state,
+      headSha: row.head_sha,
+      outdated: row.outdated === 1,
+      queuedAt: row.queued_at,
+      startedAt: row.started_at,
+      finishedAt: row.finished_at,
+      result: parseJson(row.result_json, null),
+      error: row.error,
+      seen: row.seen === 1,
+    }));
+  }
+
+  /** Saves and removes together, so a crash cannot lose an old result before the new one is stored. */
+  async updateReviewJobs(save: StoredReviewJob[], removeIds: string[] = []): Promise<void> {
+    await this.transaction(async (db) => {
+      for (const job of save) {
+        await db.run(
+          `INSERT OR REPLACE INTO review_jobs
+          (id, position, repo_owner, repo_name, pr_number, title, author, tool, state, head_sha, outdated,
+           queued_at, started_at, finished_at, result_json, error, seen)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          job.id,
+          job.position,
+          job.ref.owner,
+          job.ref.repo,
+          job.ref.number,
+          job.title,
+          job.author,
+          job.tool,
+          job.state,
+          job.headSha,
+          job.outdated ? 1 : 0,
+          job.queuedAt,
+          job.startedAt,
+          job.finishedAt,
+          JSON.stringify(job.result),
+          job.error,
+          job.seen ? 1 : 0
+        );
+      }
+      for (const id of removeIds) await db.run('DELETE FROM review_jobs WHERE id = ?', id);
+    });
   }
 
   async close(): Promise<void> {

@@ -141,59 +141,6 @@ describe('token handling', () => {
   });
 });
 
-describe('getPullRequestDiff and getCommitLog', () => {
-  it('diffs from the merge base, so newer upstream work is not shown', async () => {
-    const base = git(fx.work, 'rev-parse', 'HEAD');
-    fx.commit({ 'app.txt': 'contributor\n' }, 'subject\n\nbody text\n\nSigned-off-by: Dev <dev@example.com>');
-    const sha = fx.publishPr(3);
-    git(fx.work, 'checkout', '-B', 'main', base);
-    fx.commit({ 'upstream.txt': 'later\n' }, 'upstream work');
-    git(fx.work, 'push', fx.bare, 'main');
-
-    await service.cloneRepository('acme', 'app', fx.clone);
-    const { mergeBase, headSha } = await service.checkoutPullRequest(fx.clone, 3, 'main', sha);
-    const diff = await service.getPullRequestDiff(fx.clone, 3, 'main');
-    const log = await service.getCommitLog(fx.clone, mergeBase, headSha);
-
-    expect(diff).toContain('+contributor');
-    expect(diff).not.toContain('upstream.txt');
-    expect(log).toHaveLength(1);
-    expect(log[0]).toMatchObject({ hash: sha, parents: [base], author_name: 'Dev', message: 'subject' });
-    expect(log[0].body).toContain('Signed-off-by: Dev <dev@example.com>');
-  });
-
-  it('rejects instead of returning other commits when the range is unknown', async () => {
-    await service.cloneRepository('acme', 'app', fx.clone);
-    await expect(service.getCommitLog(fx.clone, 'a'.repeat(40), 'b'.repeat(40))).rejects.toThrow(/log failed/);
-    await expect(service.getCommitLog(fx.clone, '--all', 'HEAD')).rejects.toThrow(/Invalid commit SHA/);
-  });
-});
-
-describe('readFileContent', () => {
-  it('reads files and links inside the clone, and nothing outside it', async () => {
-    const dir = path.join(fx.root, 'files');
-    const outside = path.join(fx.root, 'files-secret');
-    fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
-    fs.mkdirSync(outside);
-    fs.writeFileSync(path.join(outside, 'id_rsa'), 'private');
-    fs.writeFileSync(path.join(dir, '.git/config'), 'private');
-    fs.writeFileSync(path.join(dir, 'README.md'), 'hello');
-    fs.symlinkSync('README.md', path.join(dir, 'inside.md'));
-    fs.symlinkSync(path.join(outside, 'id_rsa'), path.join(dir, 'link.md'));
-    fs.symlinkSync(outside, path.join(dir, 'docs'));
-    fs.symlinkSync('.git/config', path.join(dir, 'config.md'));
-
-    expect(await service.readFileContent(dir, 'README.md')).toBe('hello');
-    expect(await service.readFileContent(dir, 'inside.md')).toBe('hello');
-    for (const bad of [
-      'link.md', 'docs/id_rsa', 'config.md', '.git/config', '../files-secret/id_rsa',
-      'x/../../files-secret/id_rsa', path.join(outside, 'id_rsa'), 'missing.md', '', 'a\0b', '.',
-    ]) {
-      expect(await service.readFileContent(dir, bad), bad).toBeNull();
-    }
-  });
-});
-
 describe('validation', () => {
   it('builds paths only from valid GitHub names', () => {
     expect(resolveRepoPath('/repos', 'acme', '.github')).toBe(path.resolve('/repos/acme/.github'));
@@ -215,7 +162,6 @@ describe('validation', () => {
       '.a', 'a/.b', 'a.lock', 'a.lock/b', 'a.', 'a@{1}', 'a\nb', 'HEAD',
     ]) {
       await expect(service.checkoutPullRequest(missing, 1, branch), branch).rejects.toThrow(/branch name/);
-      await expect(service.getPullRequestDiff(missing, 1, branch), branch).rejects.toThrow(/branch name/);
     }
     await expect(service.cloneRepository('acme', '..', missing)).rejects.toThrow(/repository/);
   });

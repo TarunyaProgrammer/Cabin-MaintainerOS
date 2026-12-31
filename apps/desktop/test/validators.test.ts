@@ -5,7 +5,6 @@ import {
   OwnerSchema,
   PrNumberSchema,
   RepoNameSchema,
-  TargetBranchSchema,
   toSafeExternalUrl,
 } from '../src/validators';
 
@@ -24,12 +23,6 @@ describe('argument schemas', () => {
 
   it('accepts only positive integer PR numbers', () => {
     expect(accepts(PrNumberSchema, [1, 0, -1, 1.5, '1', NaN])).toEqual([true, false, false, false, false, false]);
-  });
-
-  it('accepts an empty branch but not option-like or malformed ones', () => {
-    expect(accepts(TargetBranchSchema, ['', 'release/1.x', '--upload-pack=x', 'a..b', 'a b', 'a:b'])).toEqual([
-      true, true, false, false, false, false,
-    ]);
   });
 
   it('accepts bot logins as assignees', () => {

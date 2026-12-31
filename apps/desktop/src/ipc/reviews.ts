@@ -1,7 +1,9 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { z } from 'zod';
-import { GitService } from '@cabin/git';
-import { ReviewPipeline } from '@cabin/review-engine';
-import { cloneKey, cloneLock, prKey, preparedTargets } from '../clones';
+import { GitService, resolveRepoPath } from '@cabin/git';
+import { loadReview, prepareLocalCopy } from '@cabin/review-engine';
+import { cloneKey, cloneLock } from '../clones';
 import { getLocalReviewState, recordDecision } from '../review-history';
 import {
   CommentSchema,
@@ -10,7 +12,6 @@ import {
   PrNumberSchema,
   RepoNameSchema,
   ReviewActionSchema,
-  TargetBranchSchema,
 } from '../validators';
 import { handle, IpcContext } from './context';
 
@@ -21,31 +22,43 @@ const DECISIONS = {
 } as const;
 
 export function registerReviewHandlers(ctx: IpcContext): void {
-  const prepareArgs = z.tuple([OwnerSchema, RepoNameSchema, PrNumberSchema, TargetBranchSchema]);
+  const prArgs = z.tuple([OwnerSchema, RepoNameSchema, PrNumberSchema]);
 
-  handle(ctx, 'review:prepare', prepareArgs, (owner, repo, prNumber, targetBranch) =>
+  handle(ctx, 'review:load', prArgs, async (owner, repo, prNumber) => {
+    const readAt = new Date().toISOString();
+    const review = await loadReview(await ctx.getGitHub(), owner, repo, prNumber);
+    void ctx.reviews.updateHeads([{ owner, repo, number: prNumber, headSha: review.headSha }], readAt);
+
+    // GitHub knows nothing about earlier decisions made in Cabin
+    const reviewState = await getLocalReviewState(ctx.db, owner, repo, prNumber);
+    return { ...review, pullRequest: { ...review.pullRequest, ...reviewState } };
+  });
+
+  handle(ctx, 'review:prepare-local', prArgs, (owner, repo, prNumber) =>
     cloneLock.run(cloneKey(owner, repo), async () => {
-      const github = await ctx.getGitHub();
-      const pipeline = new ReviewPipeline(new GitService(await ctx.settings.getToken()), github, ctx.reposDir);
-      // The pipeline looks the base branch up itself, so an empty target is fine
-      const result = await pipeline.execute(owner, repo, prNumber, targetBranch, (progress) =>
-        ctx.send('review:progress-update', { owner, repo, prNumber, ...progress })
+      const git = new GitService(await ctx.settings.getToken());
+      const localPath = await prepareLocalCopy(
+        git,
+        await ctx.getGitHub(),
+        ctx.reposDir,
+        { owner, repoName: repo, prNumber },
+        (progress) => ctx.send('review:progress-update', { owner, repo, prNumber, ...progress })
       );
-      preparedTargets.set(prKey(owner, repo, prNumber), result.pullRequest.targetBranch);
-
       await ctx.db.saveRepository({
         id: `${owner}/${repo}`,
         name: repo,
         owner,
-        localPath: result.localPath,
+        localPath,
         lastSyncedAt: new Date().toISOString(),
       });
-
-      // The pipeline knows nothing about earlier decisions made in Cabin
-      const reviewState = await getLocalReviewState(ctx.db, owner, repo, prNumber);
-      return { ...result, pullRequest: { ...result.pullRequest, ...reviewState } };
+      return { localPath };
     })
   );
+
+  handle(ctx, 'review:local-path', z.tuple([OwnerSchema, RepoNameSchema]), (owner, repo) => {
+    const localPath = resolveRepoPath(ctx.reposDir, owner, repo);
+    return fs.existsSync(path.join(localPath, '.git')) ? localPath : null;
+  });
 
   // Bypasses GitHub
   handle(

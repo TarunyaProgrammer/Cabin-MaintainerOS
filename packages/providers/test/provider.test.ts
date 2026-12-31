@@ -254,6 +254,15 @@ describe('prompt', () => {
     expect(logs.join('')).toContain('truncated');
     expect(result.estimatedApprovalRecommendation).toBe('needs_manual_review');
   });
+
+  it('forces a manual review when GitHub withheld changes', async () => {
+    const cli = await recordingCli(REVIEW_JSON);
+    const result = await new CliProvider('antigravity').review({
+      diff: 'x', incomplete: true, prNumber: 7, executablePath: cli, onLog,
+    });
+    expect((await recordedCall()).argv.at(-1)).toContain('did not provide the changes of every file');
+    expect(result.estimatedApprovalRecommendation).toBe('needs_manual_review');
+  });
 });
 
 describe('review output', () => {

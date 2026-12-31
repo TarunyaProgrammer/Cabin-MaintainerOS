@@ -72,7 +72,7 @@ Cabin-MaintainerOS/
 │   ├── github/           # GitHub API client (Octokit)
 │   ├── git/              # Git CLI client (simple-git)
 │   ├── workers/          # 7-stage analysis pipeline workers
-│   ├── review-engine/    # Pipeline orchestrator
+│   ├── review-engine/    # Loads review data, prepares local copies
 │   └── providers/        # AI review process spawner
 └── website/              # Static landing page
 ```

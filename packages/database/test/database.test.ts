@@ -5,7 +5,7 @@ import * as path from 'path';
 import sqlite3 from 'sqlite3';
 import { open } from 'sqlite';
 import { PullRequest, ReviewResult, ReviewSession } from '@cabin/shared';
-import { CabinDatabase } from '../src/index';
+import { CabinDatabase, StoredReviewJob } from '../src/index';
 
 let dir: string;
 let dbPath: string;
@@ -182,5 +182,32 @@ describe('cached pull requests', () => {
     ]);
     expect(during).toHaveLength(3);
     expect((await db.getCachedPullRequests()).find((pr) => pr.prNumber === 2)!.reviewStatus).toBe('approve');
+  });
+});
+
+describe('review jobs', () => {
+  const job: StoredReviewJob = {
+    id: 'a', position: 2, ref: { owner: 'octo', repo: 'app', number: 1 }, title: 'T', author: 'ann', tool: 'claude',
+    state: 'ready', headSha: 'abc', outdated: true, queuedAt: '2024-01-01T00:00:00Z', startedAt: '2024-01-01T00:00:01Z',
+    finishedAt: '2024-01-01T00:00:02Z', result: realResult, error: null, seen: true,
+  };
+  const waiting: StoredReviewJob = {
+    ...job, id: 'b', position: -1, state: 'waiting', headSha: null, outdated: false, startedAt: null,
+    finishedAt: null, result: null, seen: false,
+  };
+
+  it('survive a restart unchanged and in queue order', async () => {
+    await db.updateReviewJobs([job, waiting]);
+    await db.close();
+    await db.initialize();
+    expect(await db.getReviewJobs()).toEqual([waiting, job]);
+  });
+
+  it('are replaced and removed together, or not at all', async () => {
+    await db.updateReviewJobs([job]);
+    await expect(db.updateReviewJobs([waiting, { ...job, id: 'c', title: null as any }], ['a'])).rejects.toThrow();
+    expect(await db.getReviewJobs()).toEqual([job]);
+    await db.updateReviewJobs([waiting], ['a']);
+    expect(await db.getReviewJobs()).toEqual([waiting]);
   });
 });

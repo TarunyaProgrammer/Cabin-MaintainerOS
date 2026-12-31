@@ -8,8 +8,9 @@
     "preload": "src/preload.ts",
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
-    "ipc": "src/ipc/{settings,reviews,ai,github,inbox,contributors,automation,workspace,util,issues}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
+    "ipc": "src/ipc/{settings,reviews,review-jobs,ai,github,inbox,contributors,automation,workspace,util,issues}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
     "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/issue-service.ts, src/open-issues.ts (shared read), src/issue-draft.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/window.ts, src/validators.ts",
+    "reviewQueue": "src/review-queue/ (review-queue-service.ts runs the jobs, setup.ts connects it to Electron)",
     "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
   },
   "packages/ui": {
@@ -47,7 +48,7 @@
   "packages/review-engine": {
     "type": "Worker pipeline orchestrator",
     "file": "src/index.ts",
-    "api": "ReviewPipeline"
+    "api": "loadReview, prepareLocalCopy"
   },
   "packages/providers": {
     "type": "AI review process spawner",
@@ -92,18 +93,26 @@ Throttle: 5m unless forced or the token changed. A part GitHub fails to return k
 * The dock badge counts inbox items with `approve_ci`, `review` or `merge` that are not snoozed.
 * `src/menu.ts` has no reload role: CmdOrCtrl+R sends the command `refresh`. `CABIN_DEVTOOLS=1` opens the developer tools at start. Window bounds are kept in `window-state.json` in Electron's `userData`.
 
-### Context Pipeline
-`ReviewPipeline.execute()` sequence:
-1. `GitHubWorker` (15%): Fetches PR details, commits, changed files via `githubService`.
-2. `GitWorker` (40%): Clones without checkout, fetches `+refs/pull/PR_NUMBER/head:refs/cabin/pr/PR_NUMBER` and the target branch, verifies the head SHA, then checks it out detached. The contributor's branch name is never used and there is no fallback.
-3. `CIWorker` (55%): Check runs (`listForRef`) and combined status (`getCombinedStatusForRef`), worst one wins. `action_required` and `stale` => `pending`; `cancelled` and `startup_failure` => `failed`; unrecognised => `unknown`. `mapCiStatus` in `packages/github` must follow the same rules.
-4. `MergeWorker` (70%): Validates branch mergeability state (`mergeable`, `mergeable_state`).
-5. `DCOWorker` (80%): Reads the commits in `mergeBase..headSha`, parses message & body for `/Signed-off-by:\s+([^<]+)\s+<([^>]+)>/i`.
-6. `DiscussionWorker` (90%): Parses issue comments, reviews, inline comments. Aggregates unresolved conversations, questions (`?`), change requests.
-7. `RepositoryContextWorker` (95%): Extracts `README.md`, `CONTRIBUTING.md`, issue/PR markdown templates.
-Output: Unified JSON metadata payload.
+### Review Page Data
+`loadReview(github, owner, repo, prNumber)` in `packages/review-engine` reads everything from GitHub, without a clone. After `GitHubWorker` (PR details) the parts run in parallel. A part that fails gives `unknown` and a failed `workerLogs` entry; only missing PR details reject.
+* `CIWorker`: check runs, combined status and runs that wait for approval; the worst one wins. `action_required` and `stale` => `pending`; `cancelled` and `startup_failure` => `failed`; unrecognised => `unknown`. Held runs are never `passed`; when they cannot be checked, `passed` becomes `unknown`. `mapCiStatus` in `packages/github` must follow the same rules.
+* `MergeWorker`: `mergeable` and `mergeable_state`.
+* `DCOWorker`: PR commits without merge commits, each needs a `Signed-off-by: Name <mail>` line. No commits, an error or more than 250 commits => `unknown`.
+* `DiscussionWorker`: issue comments, reviews, inline comments, thread state.
+* `RepositoryContextWorker`: contributing guide, PR template and npm scripts from the contents API at the base branch.
 
-`prepare` and the diff for an AI review share one clone, so main runs them one at a time per `owner/repo` (`cloneLock` in `src/clones.ts`).
+`prepareLocalCopy()` clones only on request (`review:prepare-local`). `GitWorker` clones without checkout, fetches `+refs/pull/PR_NUMBER/head:refs/cabin/pr/PR_NUMBER` and the target branch, verifies the head SHA, then checks it out detached. The contributor's branch name is never used and there is no fallback. Main runs it one at a time per `owner/repo` (`cloneLock` in `src/clones.ts`).
+
+### Background AI Reviews
+`ReviewQueueService` (`apps/desktop/src/review-queue/`, `ctx.reviews`) runs reviews in the main process. Types: `packages/shared/src/review-jobs.ts`. Table `review_jobs`.
+* `MAX_PARALLEL` = 2, first in first out by `position`; `first: true` goes to the front. A PR and tool that is waiting or running keeps its job. A ready result stays until its replacement is ready; failed and cancelled jobs are replaced at once.
+* The diff comes from `fetchPullDiff()` (`packages/github/src/pull-diff.ts`). The head SHA is read before and after, so the diff belongs to `headSha`. Too large diffs are joined from file patches; missing ones set `incomplete`, which forces `needs_manual_review`.
+* Every change goes through `change()`: memory at once, then the database, then one `reviews:updated` per 200 ms.
+* At start, `fetching` and `reviewing` jobs go back to `waiting`. `stop()` on quit leaves them unfinished on purpose.
+* After 3 tool failures in a row the waiting jobs of that tool fail with the reason. GitHub errors do not count.
+* `outdated` is recomputed by `updateHeads()` from the inbox and from `review:load`. Heads read before a job started are ignored.
+* Finished jobs are kept for 30 days, at most 300.
+* One desktop notification per finished batch, not while a window is focused or in quiet hours. A click sends `reviews:open`.
 
 ### AI CLI Runner
 `packages/providers`: `CliProvider(toolId).review()/.chat()/.structured()` (any task with one zod-validated JSON answer), `detectTools(paths)`, `locateTool(id, path?)`, `stopAllRuns()`.
@@ -113,7 +122,7 @@ Output: Unified JSON metadata payload.
 * Every adapter uses the strictest mode of its CLI. `claude`: no tools. `codex`: read-only sandbox, and commands, web and connected apps disabled by feature name, because the sandbox alone still allows reading files and calling apps. `antigravity`: plan mode and sandbox, prompt in argv. Never add a flag that bypasses permissions.
 * Detection uses the custom path, else `PATH`, `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. A bad custom path is reported, never replaced.
 * `aiTool: null` means AI is off; main then refuses every run. An explicit `tool` only overrides which tool is used.
-* One review per PR and tool at a time; different tools run in parallel. Quitting the app kills all of them.
+* Reviews start only through the review queue. Quitting the app kills all running tools.
 * UI: `src/ai-store.ts` keeps runs per PR and tool. `src/lib/compare.ts` matches findings by file and nearby line. A recommendation is never submitted automatically.
 
 ### Review History
@@ -151,10 +160,13 @@ Output: Unified JSON metadata payload.
 * `deleteRepository(id)` -> `db:delete-repository` -> `Promise<void>`
 * `getReviewSessions()` -> `db:get-review-sessions` -> `Promise<ReviewSession[]>`
 * `fetchPendingReviews(force)` -> `github:fetch-pending` -> `Promise<PullRequest[]>` (returns cached instantly, syncs in background)
-* `prepareReview(owner, repo, prNumber, targetBranch)` -> `review:prepare` -> `Promise<PipelineResult>` (`targetBranch` may be empty)
+* `loadReview(owner, repo, prNumber)` -> `review:load` -> `Promise<LoadedReview>` (`pullRequest`, `headSha`, `discussionSummary`, `repositoryContext`, `workerLogs`)
+* `prepareLocalCopy(owner, repo, prNumber)` -> `review:prepare-local` -> `Promise<{ localPath }>` / `getLocalPath(owner, repo)` -> `review:local-path` -> `Promise<string | null>`
+* `getReviewJobs()` -> `reviews:list` -> `Promise<ReviewJob[]>` (queue order)
+* `queueReviews(requests, { tool?, first? }?)` -> `reviews:queue` -> `Promise<ReviewJob[]>` (one per request, at most `MAX_JOBS_PER_BATCH`; rejects without token, tool or with AI off)
+* `cancelReviewJobs(ids)` / `retryReviewJob(id)` / `markReviewJobsSeen(ids)` -> `reviews:cancel` / `reviews:retry` / `reviews:seen` -> `Promise<void>`
+* `onReviewJobsUpdated(callback)` -> Listens to `reviews:updated` (all jobs). `onOpenReviews(callback)` -> Listens to `reviews:open`, buffered like `onNavigate`.
 * `detectAiTools()` -> `ai:detect` -> `Promise<AiToolStatus[]>`
-* `runAIReview(owner, repo, prNumber, targetBranch, tool?)` -> `review:run-ai` -> `Promise<ReviewResult>` (main uses the base branch GitHub reports; default tool from settings)
-* `cancelAIReview(owner, repo, prNumber, tool)` -> `ai:cancel` -> `Promise<void>`
 * `askAssistant(owner, repo, prNumber, question, context, tool?)` -> `review:chat` -> `Promise<string>`
 * `submitDecision(owner, repo, prNumber, action, comment, reviewResult | null)` -> `github:submit-review` -> `Promise<void>`
 * `resolveReviewLocally(owner, repo, prNumber, comment)` -> `review:resolve-locally` -> `Promise<void>`
@@ -173,7 +185,7 @@ Output: Unified JSON metadata payload.
 * `createWeeklyReport({ from, to, repositories })` -> `automation:report` -> `Promise<WeeklyReport>` (dates are `YYYY-MM-DD`, inclusive, local time)
 * `onAutomationUpdated(callback)` -> Listens to `automation:updated`.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update` (`ReviewProgressEvent`, carries the PR).
-* `onReviewLog(callback)` -> Listens to `review:log-update` (`AiLogEvent`: owner, repo, prNumber, tool, chunk). Filter by all four.
+* `onReviewLog(callback)` -> Listens to `review:log-update` (`AiLogEvent` plus `jobId`). Filter by `jobId`.
 * `getWorkspace()` / `refreshWorkspace(force?)` -> `workspace:get` / `workspace:refresh` -> `Promise<WorkspaceOverview>`
 * `getPrefs()` / `savePrefs(update)` -> `prefs:get` / `prefs:save` -> `Promise<WorkspacePrefs>` (omitted fields stay)
 * `getSnoozes()` / `snoozeItem(ref, until)` / `unsnoozeItem(ref)` -> `snooze:list` / `snooze:add` / `snooze:remove` -> `Promise<Snooze[]>`
@@ -206,6 +218,7 @@ CREATE TABLE review_sessions (id TEXT PRIMARY KEY, pr_number INTEGER NOT NULL, r
 CREATE TABLE cached_pull_requests (id TEXT PRIMARY KEY, pr_number INTEGER NOT NULL, repository_id TEXT NOT NULL, repo_name TEXT NOT NULL, repo_owner TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL, author_avatar_url TEXT, requested_date TEXT NOT NULL, labels_json TEXT NOT NULL, ci_status TEXT NOT NULL, merge_conflict_status TEXT NOT NULL, dco_status TEXT NOT NULL, last_updated TEXT NOT NULL, ai_status TEXT NOT NULL, review_status TEXT NOT NULL, branch_name TEXT NOT NULL, target_branch TEXT NOT NULL, description TEXT, assignees_json TEXT);
 ```
 
+* `review_jobs` holds one row per background review; `position` is the queue order and `result_json` the `ReviewResult` or `null`.
 * `settings` rows for AI: `aiTool` (empty = off) and `aiToolPaths` (JSON). The `antigravityPath` row of older versions is migrated and removed at startup.
 * `review_result_json` holds the JSON value `null` when no AI review ran.
 * Foreign keys are not enforced: history must outlive its repository row.

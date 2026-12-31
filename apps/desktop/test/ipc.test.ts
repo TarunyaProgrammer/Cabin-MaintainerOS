@@ -30,6 +30,7 @@ const graphql = vi.fn();
 const inbox = { refreshAfterAction: vi.fn(async () => {}) };
 const prefs = { savePrefs: vi.fn(), snooze: vi.fn(async () => []), saveNote: vi.fn() };
 const notifications = { updateBadge: vi.fn(async () => {}), markRead: vi.fn() };
+const reviews = { queue: vi.fn(), cancel: vi.fn(), retry: vi.fn(), markSeen: vi.fn() };
 const db = {
   saveReviewSession: vi.fn(),
   updateCachedPullRequestStatus: vi.fn(),
@@ -45,6 +46,7 @@ beforeEach(() => {
     inbox,
     prefs,
     notifications,
+    reviews,
     getGitHub: async () => ({ submitReview, client: { graphql } }),
     isTrustedSender: (event: any) => event === trusted,
   } as any);
@@ -140,4 +142,21 @@ it('runs work on one clone in order, also after a failure, without blocking othe
   await expect(first).rejects.toThrow('failed');
   await second;
   expect(order).toEqual(['b', 'a1', 'a2']);
+});
+
+it('validates review jobs', async () => {
+  const request = { ref: { owner: 'o', repo: 'r', number: 1 }, title: 't', author: 'a' };
+  const id = '7b2c1c0e-8f4d-4d2f-9a64-0f6f5f0f3b11';
+  await expect(invoke('reviews:queue', [])).rejects.toThrow('Invalid');
+  await expect(invoke('reviews:queue', Array(26).fill(request))).rejects.toThrow('Invalid');
+  await expect(invoke('reviews:queue', [{ ...request, ref: { ...request.ref, repo: '..' } }])).rejects.toThrow('Invalid');
+  await expect(invoke('reviews:queue', [request], { tool: 'other' })).rejects.toThrow('Invalid');
+  await expect(invoke('reviews:cancel', ['x'])).rejects.toThrow('Invalid');
+  expect(reviews.queue).not.toHaveBeenCalled();
+
+  await invoke('reviews:queue', [request], { tool: 'codex', first: true });
+  expect(reviews.queue).toHaveBeenCalledWith([request], { tool: 'codex', first: true });
+  await invoke('reviews:queue', [request]);
+  await invoke('reviews:retry', id);
+  expect(reviews.retry).toHaveBeenCalledWith(id);
 });

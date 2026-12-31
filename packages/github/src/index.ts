@@ -15,6 +15,8 @@ export * from './issue-actions';
 export * from './issue-templates';
 
 export * from './weekly-report';
+export * from './pull-diff';
+export * from './repository-files';
 
 const PAGE_SIZE = 100;
 const SEARCH_PAGE_SIZE = 25; // Larger pages of these nested nodes risk GitHub query timeouts
@@ -309,11 +311,12 @@ export class GitHubService {
     const octokit = this.getOctokit();
     const ref = { owner, repo, ref: sha, per_page: PAGE_SIZE };
 
-    // Detailed check runs
-    const checkRuns = await octokit.paginate(octokit.rest.checks.listForRef, ref);
-
-    // Commit statuses. The combined status is one object per page, so its lists are merged by hand.
-    const { data: status } = await octokit.rest.repos.getCombinedStatusForRef(ref);
+    const [checkRuns, { data: status }] = await Promise.all([
+      // Detailed check runs
+      octokit.paginate(octokit.rest.checks.listForRef, ref),
+      // Commit statuses. The combined status is one object per page, so its lists are merged by hand.
+      octokit.rest.repos.getCombinedStatusForRef(ref),
+    ]);
     const statuses = [...status.statuses];
     for (let page = 2; statuses.length < status.total_count; page++) {
       const { data: next } = await octokit.rest.repos.getCombinedStatusForRef({ ...ref, page });
@@ -330,16 +333,6 @@ export class GitHubService {
   async fetchPRCommits(owner: string, repo: string, prNumber: number) {
     const octokit = this.getOctokit();
     return await octokit.paginate(octokit.rest.pulls.listCommits, {
-      owner,
-      repo,
-      pull_number: prNumber,
-      per_page: PAGE_SIZE,
-    });
-  }
-
-  async fetchChangedFiles(owner: string, repo: string, prNumber: number) {
-    const octokit = this.getOctokit();
-    return await octokit.paginate(octokit.rest.pulls.listFiles, {
       owner,
       repo,
       pull_number: prNumber,

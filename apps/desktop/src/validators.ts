@@ -13,15 +13,6 @@ export const RepoNameSchema = z
   .refine((name) => name !== '.' && name !== '..', 'Invalid repository name');
 export const PrNumberSchema = z.number().int().positive().max(2 ** 31 - 1);
 
-/** Empty means "look it up on GitHub". */
-export const TargetBranchSchema = z
-  .string()
-  .max(255)
-  .refine(
-    (name) => name === '' || (!/[\x00-\x20\x7f~^:?*[\\]/.test(name) && !name.startsWith('-') && !name.includes('..')),
-    'Invalid branch name'
-  );
-
 export const CommentSchema = z.string().max(MAX_COMMENT_CHARS);
 export const ReviewActionSchema = z.enum(['APPROVE', 'REQUEST_CHANGES', 'COMMENT']);
 export const NullableReviewResultSchema = ReviewResultSchema.nullable().refine(

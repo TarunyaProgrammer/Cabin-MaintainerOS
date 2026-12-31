@@ -25,7 +25,7 @@ export interface WorkspaceSetup {
 }
 
 /** Also reaches a window that is still loading. */
-function sendWhenLoaded({ webContents }: BrowserWindow, channel: string, payload: unknown): void {
+export function sendWhenLoaded({ webContents }: BrowserWindow, channel: string, payload: unknown): void {
   if (webContents.isLoading()) {
     webContents.once('did-stop-loading', () => webContents.send(channel, payload));
   } else {
@@ -36,7 +36,7 @@ function sendWhenLoaded({ webContents }: BrowserWindow, channel: string, payload
 /** Popups are referenced here, since a collected one loses its click handler. */
 const popups = new Set<Notification>();
 
-function showPopup({ title, body, ref }: DesktopNotification, onClick: (ref: ItemRef | null) => void): void {
+export function showPopup({ title, body, ref }: DesktopNotification, onClick: (ref: ItemRef | null) => void): void {
   if (!Notification.isSupported()) return;
   // Linux desktops read markup in the body
   const text = process.platform === 'linux' ? body.replace(/[<>&]/g, '') : body;

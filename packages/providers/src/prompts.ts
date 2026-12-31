@@ -20,7 +20,7 @@ export interface Prompt {
   truncated: boolean;
 }
 
-export function buildReviewPrompt(prNumber: number, diff: string): Prompt {
+export function buildReviewPrompt(prNumber: number, diff: string, incomplete: boolean): Prompt {
   const { text, truncated } = truncateUtf8(diff, MAX_UNTRUSTED_BYTES);
   return {
     truncated,
@@ -29,6 +29,9 @@ export function buildReviewPrompt(prNumber: number, diff: string): Prompt {
       wrapUntrusted('git diff', text),
       truncated
         ? 'The diff was truncated because it is too large. You are seeing only the first part. Say so in the summary and recommend "needs_manual_review".'
+        : '',
+      incomplete
+        ? 'GitHub did not provide the changes of every file; the diff starts with a list of what is missing. Say so in the summary and recommend "needs_manual_review".'
         : '',
       `"line" is the line number in the new version of the file. Use null, or omit it, when it is unknown.`,
       `Reply with exactly one JSON object and nothing else. Use this shape:\n${REVIEW_SHAPE}`,

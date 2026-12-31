@@ -1,16 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { GitHubService } from '@cabin/github';
-import type { CommitLogEntry, GitService } from '@cabin/git';
-import { CIWorker, DCOWorker, DiscussionWorker } from '../src/index';
+import { CIWorker, DCOWorker, DiscussionWorker, RepositoryContextWorker } from '../src/index';
 
 const SIGN_OFF = 'Signed-off-by: Dev <dev@example.com>';
 
-function commit(body: string, parents = ['p']): CommitLogEntry {
-  return { hash: 'abcdef1234', parents, author_name: 'Dev', author_email: 'd@e.f', message: body.split('\n')[0], body };
+function commit(message: string, parents = ['p']) {
+  return { sha: 'abcdef1234', parents, commit: { message, author: { name: 'Dev' } } };
 }
 
-async function dco(getCommitLog: () => Promise<CommitLogEntry[]>) {
-  return new DCOWorker({ getCommitLog } as unknown as GitService).run('/repo', 'base', 'head');
+function dco(fetchPRCommits: () => Promise<unknown[]>, commitCount = 1) {
+  return new DCOWorker({ fetchPRCommits } as unknown as GitHubService).run('acme', 'app', 1, commitCount);
 }
 
 describe('DCOWorker', () => {
@@ -26,10 +25,13 @@ describe('DCOWorker', () => {
     expect((await dco(async () => commits)).data?.dcoStatus).toBe(expected);
   });
 
-  it('reports unknown when git fails', async () => {
+  it('reports unknown when GitHub fails or cannot list all commits', async () => {
     const result = await dco(async () => { throw new Error('boom'); });
     expect(result.status).toBe('failed');
     expect(result.data?.dcoStatus).toBe('unknown');
+    const signed = async () => [commit(`fix\n\n${SIGN_OFF}`)];
+    expect((await dco(signed, 250)).data?.dcoStatus).toBe('passed');
+    expect((await dco(signed, 251)).data?.dcoStatus).toBe('unknown');
   });
 
   it('handles a hostile message quickly', async () => {
@@ -46,6 +48,7 @@ describe('CIWorker', () => {
         checks: { check_runs: runs.map(([status, conclusion], i) => ({ name: `run ${i}`, status, conclusion })) },
         status: { statuses: states.map((state) => ({ context: 'ci', state })) },
       }),
+      client: { request: async () => ({ data: { workflow_runs: [] } }) },
     } as unknown as GitHubService);
     return (await worker.run('acme', 'app', 'sha')).data!;
   }
@@ -68,6 +71,58 @@ describe('CIWorker', () => {
     expect((await ci([['completed', 'failure'], ['queued', null]])).status).toBe('failed');
     expect((await ci([['completed', 'success']], ['pending'])).status).toBe('pending');
     expect((await ci([['completed', 'success']], ['error'])).status).toBe('failed');
+  });
+});
+
+describe('CIWorker with runs that wait for approval', () => {
+  const run = (conclusion: string, heldRuns: () => Promise<any[]>) =>
+    new CIWorker({
+      fetchPRChecks: async () => ({
+        checks: { check_runs: [{ name: 'x', status: 'completed', conclusion }] },
+        status: { statuses: [] },
+      }),
+      client: { request: async () => ({ data: { workflow_runs: await heldRuns() } }) },
+    } as unknown as GitHubService).run('acme', 'app', 'sha');
+  const held = async () => [{ id: 1, head_sha: 'sha' }];
+  const broken = async () => { throw new Error('403'); };
+
+  it('never passes while runs are held, or when that cannot be checked', async () => {
+    const pending = await run('success', held);
+    expect(pending.data).toMatchObject({ status: 'pending', details: [{}, { conclusion: 'action_required' }] });
+    expect((await run('failure', held)).data!.status).toBe('failed');
+    expect(await run('success', broken)).toMatchObject({ status: 'failed', data: { status: 'unknown' }, error: expect.stringContaining('403') });
+    expect((await run('failure', broken)).data!.status).toBe('failed');
+  });
+});
+
+describe('RepositoryContextWorker', () => {
+  function worker(files: Record<string, string>) {
+    const request = vi.fn(async (_route: string, { path, ref }: any) => {
+      expect(ref).toBe('develop');
+      if (path in files) return { data: files[path] };
+      const prefix = path ? `${path}/` : '';
+      const names = Object.keys(files).filter((name) => name.startsWith(prefix));
+      if (names.length === 0) throw Object.assign(new Error('Not Found'), { status: 404 });
+      return { data: names.map((name) => ({ name: name.slice(prefix.length), type: 'file' })) };
+    });
+    return new RepositoryContextWorker({ client: { request } } as unknown as GitHubService);
+  }
+
+  it('reads the guides of the base branch, in any letter case', async () => {
+    const { data } = await worker({
+      '.github/PULL_REQUEST_TEMPLATE.md': 'template',
+      'CONTRIBUTING.md': 'c'.repeat(400),
+      'package.json': '{"scripts":{"test":"x","lint":"y"}}',
+    }).run('acme', 'app', 'develop');
+    expect(data).toEqual({
+      prTemplate: 'template',
+      contributing: `${'c'.repeat(300)}...`,
+      repoRules: ['npm scripts found: test, lint'],
+    });
+  });
+
+  it('accepts repositories without any of them', async () => {
+    expect(await worker({}).run('acme', 'app', 'develop')).toMatchObject({ status: 'success', data: { repoRules: [] } });
   });
 });
 

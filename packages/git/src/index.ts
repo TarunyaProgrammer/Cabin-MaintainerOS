@@ -6,22 +6,10 @@ import { assertBranchName, assertCommitSha, assertPrNumber, assertRepoIdentity }
 export { resolveRepoPath } from './validation';
 
 const DEFAULT_REMOTE_BASE_URL = 'https://github.com';
-const MAX_READ_BYTES = 5 * 1024 * 1024;
 
 export interface GitServiceOptions {
   /** Overridden in tests only. */
   remoteBaseUrl?: string;
-}
-
-export interface CommitLogEntry {
-  hash: string;
-  parents: string[];
-  author_name: string;
-  author_email: string;
-  /** Subject line. */
-  message: string;
-  /** Full raw message, including the subject and trailers. */
-  body: string;
 }
 
 export interface CheckoutResult {
@@ -110,83 +98,6 @@ export class GitService {
 
     await this.git.run(['checkout', '--force', '--detach', '--no-recurse-submodules', headSha], { cwd: localPath });
     return { headSha, mergeBase };
-  }
-
-  async getPullRequestDiff(localPath: string, prNumber: number, targetBranch: string): Promise<string> {
-    assertPrNumber(prNumber);
-    assertBranchName(targetBranch);
-    return this.git.run(
-      [
-        'diff',
-        '--no-ext-diff',
-        '--no-textconv',
-        '--no-color',
-        '--submodule=short',
-        '--src-prefix=a/',
-        '--dst-prefix=b/',
-        `${this.targetRef(targetBranch)}...${this.pullRequestRef(prNumber)}`,
-        '--',
-      ],
-      { cwd: localPath }
-    );
-  }
-
-  /** Commits in mergeBase..headSha, newest first, merge commits included. */
-  async getCommitLog(localPath: string, mergeBase: string, headSha: string): Promise<CommitLogEntry[]> {
-    assertCommitSha(mergeBase);
-    assertCommitSha(headSha);
-    const output = await this.git.run(
-      [
-        'log',
-        '--no-show-signature',
-        '--no-color',
-        '--encoding=UTF-8',
-        '--format=tformat:%H%x00%P%x00%an%x00%ae%x00%B%x00',
-        `${mergeBase}..${headSha}`,
-        '--',
-      ],
-      { cwd: localPath }
-    );
-
-    const fields = output.split('\0');
-    const commits: CommitLogEntry[] = [];
-    for (let i = 0; i + 4 < fields.length; i += 5) {
-      const body = fields[i + 4];
-      commits.push({
-        hash: fields[i].trim(),
-        parents: fields[i + 1].split(' ').filter(Boolean),
-        author_name: fields[i + 2],
-        author_email: fields[i + 3],
-        message: body.split('\n', 1)[0],
-        body,
-      });
-    }
-    return commits;
-  }
-
-  /** Returns null for missing files and for any path that leaves the clone, directly or by symlink. */
-  async readFileContent(localPath: string, relativeFilePath: string): Promise<string | null> {
-    if (
-      !relativeFilePath ||
-      relativeFilePath.includes('\0') ||
-      path.isAbsolute(relativeFilePath) ||
-      relativeFilePath.split(/[\\/]/).includes('..')
-    ) {
-      return null;
-    }
-    try {
-      const root = fs.realpathSync.native(localPath);
-      const realPath = fs.realpathSync.native(path.join(root, relativeFilePath));
-      const relative = path.relative(root, realPath);
-      const [firstSegment] = relative.split(path.sep);
-      if (path.isAbsolute(relative) || firstSegment === '..' || firstSegment.toLowerCase() === '.git') return null;
-
-      const stats = fs.statSync(realPath);
-      if (!stats.isFile() || stats.size > MAX_READ_BYTES) return null;
-      return fs.readFileSync(realPath, 'utf8');
-    } catch {
-      return null;
-    }
   }
 
   private pullRequestRef(prNumber: number): string {

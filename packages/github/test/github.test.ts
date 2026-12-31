@@ -197,9 +197,8 @@ describe('REST lists', () => {
     return { body: wrap([second ? 2 : 1]), headers };
   };
 
-  it('reads all pages of files, commits, comments and labels', async () => {
+  it('reads all pages of commits, comments and labels', async () => {
     const service = serviceWith(({ url }) => paged(url, (items) => items.map((id) => ({ id, name: `l${id}` }))));
-    expect(await service.fetchChangedFiles('o', 'r', 1)).toHaveLength(2);
     expect(await service.fetchPRCommits('o', 'r', 1)).toHaveLength(2);
     expect(await service.getRepoLabels('o', 'r')).toEqual(['l1', 'l2']);
     const comments = await service.fetchPRComments('o', 'r', 1);

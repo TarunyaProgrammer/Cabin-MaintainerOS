@@ -24,7 +24,9 @@ import type {
   PinnedPullRef,
   PublicSettings,
   Repository,
+  ReviewJob,
   ReviewProgressEvent,
+  ReviewRequest,
   ReviewResult,
   ReviewSession,
   SavedReply,
@@ -34,6 +36,8 @@ import type {
   WorkspaceOverview,
   WorkspacePrefs,
 } from '@cabin/shared';
+import type { LoadedReview } from '@cabin/review-engine';
+import type { ReviewLogEvent } from './review-queue/review-queue-service';
 
 function subscribe<T>(channel: string, callback: (value: T) => void): () => void {
   const listener = (_event: unknown, value: T) => callback(value);
@@ -98,22 +102,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Pipelines & AI Execution
-  prepareReview: (
-    owner: string,
-    repoName: string,
-    prNumber: number,
-    targetBranch: string
-  ): Promise<any> => ipcRenderer.invoke('review:prepare', owner, repoName, prNumber, targetBranch),
-  
-  runAIReview: (
-    owner: string,
-    repo: string,
-    prNumber: number,
-    targetBranch: string,
-    tool?: AiToolId
-  ): Promise<ReviewResult> => ipcRenderer.invoke('review:run-ai', owner, repo, prNumber, targetBranch, tool),
-  cancelAIReview: (owner: string, repo: string, prNumber: number, tool: AiToolId): Promise<void> =>
-    ipcRenderer.invoke('ai:cancel', owner, repo, prNumber, tool),
+  loadReview: (owner: string, repo: string, prNumber: number): Promise<LoadedReview> =>
+    ipcRenderer.invoke('review:load', owner, repo, prNumber),
+  prepareLocalCopy: (owner: string, repo: string, prNumber: number): Promise<{ localPath: string }> =>
+    ipcRenderer.invoke('review:prepare-local', owner, repo, prNumber),
+  getLocalPath: (owner: string, repo: string): Promise<string | null> =>
+    ipcRenderer.invoke('review:local-path', owner, repo),
+
+  // Background AI reviews
+  getReviewJobs: (): Promise<ReviewJob[]> => ipcRenderer.invoke('reviews:list'),
+  queueReviews: (requests: ReviewRequest[], options?: { tool?: AiToolId; first?: boolean }): Promise<ReviewJob[]> =>
+    ipcRenderer.invoke('reviews:queue', requests, options),
+  cancelReviewJobs: (ids: string[]): Promise<void> => ipcRenderer.invoke('reviews:cancel', ids),
+  retryReviewJob: (id: string): Promise<void> => ipcRenderer.invoke('reviews:retry', id),
+  markReviewJobsSeen: (ids: string[]): Promise<void> => ipcRenderer.invoke('reviews:seen', ids),
+  onReviewJobsUpdated: (callback: (jobs: ReviewJob[]) => void) => subscribe('reviews:updated', callback),
+  onOpenReviews: bufferedSubscribe<null>('reviews:open'),
   detectAiTools: (): Promise<AiToolStatus[]> => ipcRenderer.invoke('ai:detect'),
 
   submitDecision: (
@@ -153,8 +157,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('review:progress-update', listener);
   },
 
-  onReviewLog: (callback: (event: AiLogEvent) => void) => {
-    const listener = (_event: any, data: AiLogEvent) => callback(data);
+  onReviewLog: (callback: (event: ReviewLogEvent) => void) => {
+    const listener = (_event: any, data: ReviewLogEvent) => callback(data);
     ipcRenderer.on('review:log-update', listener);
     return () => ipcRenderer.removeListener('review:log-update', listener);
   },

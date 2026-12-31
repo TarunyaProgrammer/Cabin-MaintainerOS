@@ -1,8 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { CheckoutResult, GitService } from '@cabin/git';
-import { GitHubService } from '@cabin/github';
+import { GitHubService, listFileNames, listRunsAwaitingApproval, readTextFile } from '@cabin/github';
 import { CheckStatus, DiscussionSummary, RepositoryContext } from '@cabin/shared';
+
+const MAX_LISTED_COMMITS = 250; // GitHub returns no more for one pull request
+const MAX_CONTRIBUTING_CHARS = 300;
 
 // Base Worker Interface
 export interface WorkerResult<T> {
@@ -57,13 +60,11 @@ export class GitHubWorker {
     const startTime = Date.now();
     try {
       const details = await this.githubService.fetchPRDetails(owner, repo, prNumber);
-      const commits = await this.githubService.fetchPRCommits(owner, repo, prNumber);
-      const files = await this.githubService.fetchChangedFiles(owner, repo, prNumber);
 
       return {
         status: 'success',
         durationMs: Date.now() - startTime,
-        data: { details, commits, files },
+        data: details,
       };
     } catch (err: any) {
       return {
@@ -125,7 +126,15 @@ export class CIWorker {
   async run(owner: string, repo: string, sha: string): Promise<WorkerResult<{ status: CheckStatus; details: CIDetail[] }>> {
     const startTime = Date.now();
     try {
-      const { checks, status } = await this.githubService.fetchPRChecks(owner, repo, sha);
+      const { client } = this.githubService;
+      let heldRunsError: string | undefined;
+      const [{ checks, status }, heldRuns] = await Promise.all([
+        this.githubService.fetchPRChecks(owner, repo, sha),
+        listRunsAwaitingApproval(client, { owner, repo }, sha).catch((err: Error) => {
+          heldRunsError = `Could not check for workflow runs that need approval: ${err.message}`;
+          return [];
+        }),
+      ]);
       const details: CIDetail[] = [];
 
       let finalStatus: CheckStatus = 'passed';
@@ -158,6 +167,19 @@ export class CIWorker {
         }
       }
 
+      // 3. Held runs report no checks, so the others alone must not look like a pass
+      if (heldRuns.length > 0) {
+        details.push({
+          type: 'check_run',
+          name: `${heldRuns.length} workflow run${heldRuns.length === 1 ? '' : 's'} waiting for approval`,
+          status: 'pending',
+          conclusion: 'action_required',
+        });
+        finalStatus = worstStatus(finalStatus, 'pending');
+      } else if (heldRunsError) {
+        finalStatus = worstStatus(finalStatus, 'unknown');
+      }
+
       if (details.length === 0) {
         finalStatus = 'unknown';
         details.push({
@@ -169,9 +191,10 @@ export class CIWorker {
       }
 
       return {
-        status: 'success',
+        status: heldRunsError ? 'failed' : 'success',
         durationMs: Date.now() - startTime,
         data: { status: finalStatus, details },
+        error: heldRunsError,
       };
     } catch (err: any) {
       return {
@@ -231,20 +254,27 @@ function hasSignOff(message: string): boolean {
 
 // 5. DCO Worker
 export class DCOWorker {
-  constructor(private gitService: GitService) {}
+  constructor(private githubService: GitHubService) {}
 
   async run(
-    localPath: string,
-    mergeBase: string,
-    headSha: string
+    owner: string,
+    repo: string,
+    prNumber: number,
+    commitCount: number
   ): Promise<WorkerResult<{ dcoStatus: CheckStatus; unsignedCommits: string[] }>> {
     const startTime = Date.now();
     try {
-      const commits = await this.gitService.getCommitLog(localPath, mergeBase, headSha);
+      if (commitCount > MAX_LISTED_COMMITS) {
+        throw new Error(`the pull request has ${commitCount} commits, and GitHub lists only ${MAX_LISTED_COMMITS}`);
+      }
+      const commits = await this.githubService.fetchPRCommits(owner, repo, prNumber);
       const authoredCommits = commits.filter((commit) => commit.parents.length < 2);
       const unsignedCommits = authoredCommits
-        .filter((commit) => !hasSignOff(commit.body))
-        .map((commit) => `${commit.hash.substring(0, 7)}: ${commit.message} (Author: ${commit.author_name})`);
+        .filter(({ commit }) => !hasSignOff(commit.message))
+        .map(
+          ({ sha, commit }) =>
+            `${sha.substring(0, 7)}: ${commit.message.split('\n', 1)[0]} (Author: ${commit.author?.name ?? 'unknown'})`
+        );
 
       let dcoStatus: CheckStatus = 'passed';
       if (authoredCommits.length === 0) dcoStatus = 'unknown';
@@ -276,8 +306,10 @@ export class DiscussionWorker {
   async run(owner: string, repo: string, prNumber: number): Promise<WorkerResult<DiscussionSummary>> {
     const startTime = Date.now();
     try {
-      const { reviewComments, issueComments, reviews } = await this.githubService.fetchPRComments(owner, repo, prNumber);
-      const threads = await this.githubService.fetchReviewThreads(owner, repo, prNumber);
+      const [{ reviewComments, issueComments, reviews }, threads] = await Promise.all([
+        this.githubService.fetchPRComments(owner, repo, prNumber),
+        this.githubService.fetchReviewThreads(owner, repo, prNumber),
+      ]);
 
       const requestedChanges: string[] = [];
       const questions: string[] = [];
@@ -349,22 +381,29 @@ export class DiscussionWorker {
 
 // 7. Repository Context Worker
 export class RepositoryContextWorker {
-  constructor(private gitService: GitService) {}
+  constructor(private githubService: GitHubService) {}
 
-  async run(localPath: string): Promise<WorkerResult<RepositoryContext>> {
+  /** Reads the base branch, so a pull request cannot change the rules it is measured by. */
+  async run(owner: string, repo: string, baseBranch: string): Promise<WorkerResult<RepositoryContext>> {
     const startTime = Date.now();
     try {
-      const readme = await this.gitService.readFileContent(localPath, 'README.md') || undefined;
-      const contributing = await this.gitService.readFileContent(localPath, 'CONTRIBUTING.md') || undefined;
-      
-      // Look for PR template in standard folders
-      let prTemplate = await this.gitService.readFileContent(localPath, '.github/pull_request_template.md') ||
-                       await this.gitService.readFileContent(localPath, 'pull_request_template.md') || undefined;
+      const { client } = this.githubService;
+      const ref = { owner, repo };
+      const listFolder = async (folder: string) =>
+        (await listFileNames(client, ref, baseBranch, folder)).map((name) => (folder ? `${folder}/${name}` : name));
+      const paths = (await Promise.all(['.github', ''].map(listFolder))).flat();
+      const read = async (pattern: RegExp) => {
+        const path = paths.find((candidate) => pattern.test(candidate));
+        return path ? readTextFile(client, ref, baseBranch, path) : undefined;
+      };
 
-      let issueTemplate = await this.gitService.readFileContent(localPath, '.github/issue_template.md') || undefined;
+      const [contributing, prTemplate, packageJson] = await Promise.all([
+        read(/^(\.github\/)?contributing(\.md)?$/i),
+        read(/^(\.github\/)?pull_request_template(\.md)?$/i),
+        read(/^package\.json$/),
+      ]);
 
       const repoRules: string[] = [];
-      const packageJson = await this.gitService.readFileContent(localPath, 'package.json');
       if (packageJson) {
         try {
           const pkg = JSON.parse(packageJson);
@@ -378,10 +417,8 @@ export class RepositoryContextWorker {
         status: 'success',
         durationMs: Date.now() - startTime,
         data: {
-          readme: readme ? `${readme.substring(0, 500)}...` : undefined,
-          contributing: contributing ? `${contributing.substring(0, 300)}...` : undefined,
+          contributing: contributing ? `${contributing.substring(0, MAX_CONTRIBUTING_CHARS)}...` : undefined,
           prTemplate,
-          issueTemplate,
           repoRules,
         },
       };

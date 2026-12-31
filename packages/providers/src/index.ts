@@ -48,6 +48,8 @@ export interface StructuredRequest<T> extends RunOptions {
 
 export interface ReviewRequest extends PullRequestOptions {
   diff: string;
+  /** True when GitHub withheld part of the changes. */
+  incomplete?: boolean;
 }
 
 export interface ChatRequest extends PullRequestOptions {
@@ -72,13 +74,16 @@ export class CliProvider implements AIProvider {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
-  async review({ diff, prNumber, onLog, ...options }: ReviewRequest): Promise<ReviewResult> {
+  async review({ diff, incomplete = false, prNumber, onLog, ...options }: ReviewRequest): Promise<ReviewResult> {
     if (!diff.trim()) {
       throw new Error(`Pull request #${prNumber} has an empty diff, so there is nothing to review.`);
     }
-    const { text, truncated } = buildReviewPrompt(prNumber, diff);
+    const { text, truncated } = buildReviewPrompt(prNumber, diff, incomplete);
     if (truncated) {
       onLog(`[Cabin AI] Diff truncated to ${MAX_UNTRUSTED_BYTES} bytes. The review is partial and needs a manual check.\n`);
+    }
+    if (incomplete) {
+      onLog('[Cabin AI] GitHub did not provide all changes. The review is partial and needs a manual check.\n');
     }
 
     onLog(`[Cabin AI] ${this.label} is reviewing PR #${prNumber}...\n`);
@@ -94,7 +99,7 @@ export class CliProvider implements AIProvider {
       throw err;
     }
     const result = { ...parseReview(this.label, output), tool: this.toolId };
-    return truncated ? { ...result, estimatedApprovalRecommendation: 'needs_manual_review' } : result;
+    return truncated || incomplete ? { ...result, estimatedApprovalRecommendation: 'needs_manual_review' } : result;
   }
 
   async chat({ question, context, prNumber, onLog, ...options }: ChatRequest): Promise<string> {

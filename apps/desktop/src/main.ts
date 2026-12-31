@@ -18,6 +18,7 @@ import { SyncService } from './sync-service';
 import { AutomationService } from './automation/automation-service';
 import { createWindow, hardenWebContents, isTrustedSender } from './window';
 import { createWorkspaceServices } from './workspace-setup';
+import { createReviewQueue } from './review-queue/setup';
 
 const INITIAL_SYNC_DELAY_MS = 3000;
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
@@ -102,6 +103,7 @@ async function createContext(): Promise<IpcContext> {
     getClient: async () => (await findGitHub())?.client ?? null,
     onUpdated: (snapshot) => {
       send('inbox:updated', snapshot);
+      void reviews.updateHeads(snapshot.items, snapshot.fetchedAt);
       void automation.evaluateInBackground();
       void workspaceServices.notifications.update();
     },
@@ -157,6 +159,15 @@ async function createContext(): Promise<IpcContext> {
   });
   await workspaceServices.notifications.start();
 
+  const reviews = createReviewQueue({
+    db,
+    settings,
+    prefs: workspaceServices.prefs,
+    getClient: async () => (await findGitHub())?.client ?? null,
+    send,
+    showWindow: showMainWindow,
+  });
+
   return {
     db,
     settings,
@@ -165,6 +176,7 @@ async function createContext(): Promise<IpcContext> {
     contributors,
     issues,
     automation,
+    reviews,
     ...workspaceServices,
     reposDir,
     getGitHub,
@@ -177,6 +189,8 @@ async function start() {
   await app.whenReady();
   hardenWebContents();
   const ctx = await createContext();
+  await ctx.reviews.start();
+  app.on('will-quit', () => ctx.reviews.stop());
   registerIpcHandlers(ctx);
   showMainWindow();
 

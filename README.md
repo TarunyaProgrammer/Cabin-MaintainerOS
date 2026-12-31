@@ -88,7 +88,7 @@ Dev/
     ├── github/                     # Octokit adapter for GitHub API reviews & comments
     ├── git/                        # git CLI wrapper for repository checkouts
     ├── workers/                    # Pipeline workers (Git, CI, DCO, Merge, Discussion, Context)
-    ├── review-engine/              # Orchestrator running pipeline workers in series
+    ├── review-engine/              # Loads a review from GitHub, prepares a local copy on request
     ├── providers/                  # AI Providers (runs the Antigravity, Codex or Claude CLI)
     └── shared/                     # Zod schemas, models, and TypeScript types
 ```
@@ -104,22 +104,23 @@ Dev/
 * **Automation**: rules that suggest comments, labels and assignments. Nothing is sent until you approve that exact suggestion.
 * **Command palette**: `Cmd+K` to jump anywhere, `?` for all shortcuts.
 
-### 2. Git & Workspace Manager
-When you click a PR in the dashboard, the local Git Engine performs the heavy lifting:
+### 2. Review Page and Local Copy
+Opening a pull request reads everything from GitHub, so it takes seconds and needs no clone. When you want the code on your disk, ask for a local copy:
 * Clones the repository to `~/Cabin/repositories/` if it doesn't exist.
-* Automatically fetches the branch and checks out the PR commits.
-* Prepares the workspace for inspection or local testing.
+* Fetches the pull request and checks out its exact head commit.
 
 ### 3. Worker System
-Every worker has one responsibility, returning structured JSON reports back to the orchestrator:
-* **CI Worker**: Fetches GitHub combined statuses and check runs.
+Every worker has one responsibility and they run in parallel. One that fails shows "unknown" instead of blocking the page:
+* **CI Worker**: Fetches commit statuses, check runs and workflow runs that wait for approval.
 * **Merge Worker**: Verifies branch mergeability and detects conflicts.
-* **DCO Worker**: Runs `git log` on the checkout and verifies DCO signatures.
+* **DCO Worker**: Checks the sign-off of every commit.
 * **Discussion Worker**: Synthesizes issue and review comments into structured threads.
-* **Repository Context Worker**: Scans for README rules, contributing guides, and PR templates.
+* **Repository Context Worker**: Reads the contributing guide, PR template and npm scripts of the base branch.
 
 ### 4. AI CLI Runner (The child_process Bridge)
 Cabin runs an AI command-line tool that you have installed and signed in to: Antigravity (`agy`), Codex (`codex`) or Claude (`claude`). Choose the default in Settings, or turn AI off. One pull request can be reviewed by several tools and compared.
+
+Reviews run in the background, two at a time, whatever page is open. The queue survives a restart.
 
 The tool runs in its strictest mode, in an empty directory and without your GitHub token. It gets only the diff or the question, and returns findings that Cabin validates. Nothing is posted to GitHub until you submit it.
 
