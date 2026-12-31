@@ -23,6 +23,17 @@ const GROUPS: { title: string; rows: [string[], string][] }[] = [
     ],
   },
   {
+    title: 'Issues',
+    rows: [
+      [['j'], 'Next issue'],
+      [['k'], 'Previous issue'],
+      [['Enter'], 'Open the issue'],
+      [['r'], 'Reply'],
+      [['x'], 'Select'],
+      [['c'], 'New issue'],
+    ],
+  },
+  {
     title: 'Repository lists',
     rows: [
       [['⌥', '↑'], 'Move up'],

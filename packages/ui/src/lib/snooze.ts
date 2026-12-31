@@ -1,5 +1,5 @@
 import type { InboxItem, Snooze } from '@cabin/shared';
-import { itemKey, needsMaintainer } from './inbox';
+import { itemKey } from './inbox';
 
 const MORNING = 9;
 const LATER_HOURS = 3;
@@ -44,21 +44,6 @@ export const splitSnoozed = (
   snoozed.sort((a, b) => Date.parse(a.until) - Date.parse(b.until));
   return { active, snoozed };
 };
-
-const URGENCY = ['approve_ci', 'review', 'merge'];
-
-/** What to do first: blocked contributors, then reviews, then merges; oldest first. */
-export const orderByUrgency = (items: InboxItem[]): InboxItem[] =>
-  items
-    .filter((item) => needsMaintainer(item.nextAction))
-    .sort(
-      (a, b) =>
-        URGENCY.indexOf(a.nextAction) - URGENCY.indexOf(b.nextAction) ||
-        Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
-        itemKey(a).localeCompare(itemKey(b))
-    );
-
-export const pickUpNext = (items: InboxItem[]): InboxItem | null => orderByUrgency(items)[0] ?? null;
 
 export const formatUntil = (iso: string, now: number): string => {
   const until = new Date(iso);

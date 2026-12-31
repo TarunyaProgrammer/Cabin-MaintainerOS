@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { Dashboard } from './components/dashboard/Dashboard';
 
 const Inbox = lazy(() => import('./components/inbox/Inbox').then((m) => ({ default: m.Inbox })));
+const Issues = lazy(() => import('./components/issues/Issues').then((m) => ({ default: m.Issues })));
 const ReviewQueue = lazy(() => import('./components/ReviewQueue').then((m) => ({ default: m.ReviewQueue })));
 const Repositories = lazy(() => import('./components/repos/Repositories').then((m) => ({ default: m.Repositories })));
 const Contributors = lazy(() => import('./components/contributors/Contributors').then((m) => ({ default: m.Contributors })));
@@ -31,6 +32,7 @@ export const App: React.FC = () => {
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/inbox" element={<Inbox />} />
+            <Route path="/issues/:owner?/:repo?/:number?" element={<Issues />} />
             <Route path="/queue" element={<ReviewQueue />} />
             <Route path="/contributors" element={<Contributors />} />
             <Route path="/repos" element={<Repositories />} />

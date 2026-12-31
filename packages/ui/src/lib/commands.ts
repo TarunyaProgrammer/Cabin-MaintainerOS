@@ -1,15 +1,16 @@
-import type { InboxItem, RepoOverview } from '@cabin/shared';
+import type { InboxItem, IssueItem, RepoOverview } from '@cabin/shared';
 import { itemKey } from './inbox';
 import type { Person } from './stats';
 import { repoId } from './repos';
 
-export type CommandGroup = 'Page' | 'Action' | 'Repository' | 'Pull request' | 'Person';
+export type CommandGroup = 'Page' | 'Action' | 'Repository' | 'Pull request' | 'Issue' | 'Person';
 
 export type CommandTarget =
   | { type: 'page'; to: string }
-  | { type: 'action'; action: 'refresh' | 'shortcuts' | 'star'; repository?: string }
+  | { type: 'action'; action: 'refresh' | 'shortcuts' | 'star' | 'new_issue'; repository?: string }
   | { type: 'repository'; id: string }
   | { type: 'pull'; item: InboxItem }
+  | { type: 'issue'; item: IssueItem }
   | { type: 'person'; login: string };
 
 export interface Command {
@@ -27,6 +28,15 @@ export const pullCommands = (items: InboxItem[]): Command[] =>
     label: item.title,
     hint: `${item.repo} #${item.number} by ${item.author}`,
     target: { type: 'pull', item },
+  }));
+
+export const issueCommands = (items: IssueItem[]): Command[] =>
+  items.map((item) => ({
+    id: `issue:${itemKey(item)}`,
+    group: 'Issue',
+    label: item.title,
+    hint: `${item.repo} #${item.number}`,
+    target: { type: 'issue', item },
   }));
 
 export const repositoryCommands = (repositories: RepoOverview[]): Command[] =>

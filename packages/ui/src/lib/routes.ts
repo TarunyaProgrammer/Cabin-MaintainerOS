@@ -1,3 +1,5 @@
+import type { ItemRef } from '@cabin/shared';
+
 export interface PullRequestRef {
   owner: string;
   repo: string;
@@ -15,6 +17,14 @@ export const parseReviewParams = (params: {
   const { owner, repo, prNumber } = params;
   if (!owner || !repo || !prNumber || !/^[1-9]\d{0,9}$/.test(prNumber)) return null;
   return { owner, repo, prNumber: Number(prNumber) };
+};
+
+export const issuePath = ({ owner, repo, number }: ItemRef): string =>
+  `/issues/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${number}`;
+
+export const parseIssueParams = (params: { owner?: string; repo?: string; number?: string }): ItemRef | null => {
+  const ref = parseReviewParams({ owner: params.owner, repo: params.repo, prNumber: params.number });
+  return ref && { owner: ref.owner, repo: ref.repo, number: ref.prNumber };
 };
 
 /** GitHub owner and repository names are case-insensitive. */

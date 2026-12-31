@@ -10,8 +10,14 @@ import {
   AiToolStatus,
   AppNotification,
   InboxSnapshot,
+  IssueChange,
+  IssueDetail,
+  IssueDraft,
+  IssueOptions,
+  IssueSnapshot,
   ItemRef,
   MergeMethod,
+  NewIssue,
   Note,
   PinnedPullRef,
   PublicSettings,
@@ -114,7 +120,19 @@ export interface ElectronAPI {
   getNotifications(): Promise<AppNotification[]>;
   markNotificationsRead(ids: string[] | 'all'): Promise<AppNotification[]>;
   onNotificationsUpdated(cb: (n: AppNotification[]) => void): () => void;
-  /** 'palette', 'refresh', 'settings' or 'go:1' to 'go:7' from the app menu. */
+  /** Cached, no network. */
+  getIssues(): Promise<IssueSnapshot>;
+  refreshIssues(force?: boolean): Promise<IssueSnapshot>;
+  onIssuesUpdated(cb: (s: IssueSnapshot) => void): () => void;
+  getIssueDetail(ref: ItemRef): Promise<IssueDetail>;
+  getIssueOptions(owner: string, repo: string): Promise<IssueOptions>;
+  changeIssues(refs: ItemRef[], change: IssueChange): Promise<ActionResult[]>;
+  createIssue(input: NewIssue): Promise<{ ok: boolean; message: string; ref: ItemRef | null; url: string | null }>;
+  draftIssue(input: { owner: string; repo: string; note: string; tool?: AiToolId }): Promise<{
+    draft: IssueDraft;
+    similar: { number: number; title: string }[];
+  }>;
+  /** 'palette', 'refresh', 'settings' or 'go:1' to 'go:9' from the app menu. */
   onCommand(cb: (command: string) => void): () => void;
   onNavigate(cb: (ref: ItemRef) => void): () => void;
 }

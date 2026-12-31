@@ -7,7 +7,7 @@ import { groupItems } from '../src/lib/inbox';
 import { getPeriod, suggestPeriodKind } from '../src/lib/period';
 import { sortRepositories } from '../src/lib/repo-table';
 import { filterRepositories, mergeOrder, moveInGroup, orderRepositories, repoId, toggleId } from '../src/lib/repos';
-import { pickUpNext, snoozePresets, splitSnoozed, toLocalInput } from '../src/lib/snooze';
+import { snoozePresets, splitSnoozed, toLocalInput } from '../src/lib/snooze';
 import { activePerWeek, compareMerged, issueProgress, mergedPerWeek, peopleOf, stripeScale } from '../src/lib/stats';
 import { layoutCapsules, packLanes, pullLabel, shareLanes } from '../src/lib/timeline';
 import { filtersToView, hasFilters, matchingView, viewToFilters } from '../src/lib/views';
@@ -216,12 +216,6 @@ describe('snooze', () => {
     expect(snoozePresets(NOW + 2 * HOUR).map((p) => p.id)).toEqual(['tomorrow', 'next_week']);
     const monday = new Date(2027, 0, 4, 12).getTime();
     expect(toLocalInput(snoozePresets(monday)[2].until)).toBe('2027-01-11T09:00');
-  });
-
-  it('picks CI approvals first, then the oldest', () => {
-    const items = [item(9), item(1, { nextAction: 'approve_ci' }), item(2, { nextAction: 'approve_ci' }), item(50, { nextAction: 'draft' })];
-    expect(pickUpNext(items)?.number).toBe(2);
-    expect(pickUpNext([items[3]])).toBeNull();
   });
 
   it('groups starred repositories first', () => {

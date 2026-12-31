@@ -2,6 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { KeyRound, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useInboxItems } from '../../hooks';
+import { useIssuesStore } from '../../issues-store';
 import { useCabinStore } from '../../store';
 import { useWorkspaceStore } from '../../workspace-store';
 import { AutomationCount } from '../automation/AutomationCount';
@@ -49,7 +50,8 @@ const badge = (expanded: boolean, isActive: boolean) =>
 export const Sidebar: React.FC<SidebarState> = ({ expanded, canExpand, toggle }) => {
   const hasToken = useCabinStore((state) => state.settings.hasGithubToken);
   const { needsYou } = useInboxItems();
-  const inboxCount = hasToken ? needsYou.length : 0;
+  const issueCount = useIssuesStore((state) => state.snapshot?.items.filter((item) => item.stage === 'needs_you').length ?? 0);
+  const counts: Record<string, number> = hasToken ? { '/inbox': needsYou.length, '/issues': issueCount } : {};
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   const toggleLabel = expanded ? 'Collapse sidebar' : 'Expand sidebar';
 
@@ -94,9 +96,9 @@ export const Sidebar: React.FC<SidebarState> = ({ expanded, canExpand, toggle })
                   <>
                     <entry.icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.35} aria-hidden />
                     <span className={expanded ? 'truncate' : 'sr-only'}>{entry.name}</span>
-                    {entry.to === '/inbox' && inboxCount > 0 && (
+                    {counts[entry.to] > 0 && (
                       <span className={badge(expanded, isActive)}>
-                        {inboxCount}
+                        {counts[entry.to]}
                         <span className="sr-only"> need you</span>
                       </span>
                     )}

@@ -1,9 +1,10 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import type { AppNotification, NotificationKind } from '@cabin/shared';
 import { unreadCount, useNow, useOpenItem } from '../../hooks';
-import { openOnGitHub } from '../../lib/github';
-import { relativeAge, repositoryName } from '../../lib/inbox';
+import { relativeAge } from '../../lib/inbox';
+import { issuePath } from '../../lib/routes';
 import { useWorkspaceStore } from '../../workspace-store';
 import { Popover } from '../ui/Popover';
 
@@ -18,6 +19,7 @@ const KIND_TEXT: Record<NotificationKind, string> = {
 export const NotificationsButton: React.FC = () => {
   const notifications = useWorkspaceStore((state) => state.notifications);
   const markRead = useWorkspaceStore((state) => state.markRead);
+  const navigate = useNavigate();
   const openItem = useOpenItem();
   const now = useNow();
   const unread = unreadCount(notifications);
@@ -25,7 +27,7 @@ export const NotificationsButton: React.FC = () => {
   const open = (notification: AppNotification) => {
     if (!notification.read) void markRead([notification.id]);
     if (notification.kind === 'claim_requested') {
-      openOnGitHub(repositoryName(notification.ref), `/issues/${notification.ref.number}`);
+      navigate(issuePath(notification.ref));
     } else {
       openItem(notification.ref);
     }

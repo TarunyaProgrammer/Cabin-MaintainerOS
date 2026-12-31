@@ -1,9 +1,4 @@
-import type { ClaimState, ContributorPolicy, ContributorSummary, IssueClaim, ItemRef } from '@cabin/shared';
-
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-
-const STATE_ORDER: ClaimState[] = ['unassigned_request', 'inactive', 'in_review', 'active'];
+import type { ContributorSummary, ItemRef } from '@cabin/shared';
 
 export type PeopleSortKey = 'login' | 'open' | 'merged' | 'claims' | 'response' | 'lastActive';
 export interface PeopleSort {
@@ -18,22 +13,6 @@ export const pullUrl = ({ owner, repo, number }: ItemRef): string => `https://gi
 export const profileUrl = (login: string): string => `https://github.com/${login}`;
 
 const time = (iso: string): number => new Date(iso).getTime();
-
-/** Requests first, oldest request first; then the longest idle. */
-export const groupClaims = (claims: IssueClaim[]): { state: ClaimState; claims: IssueClaim[] }[] =>
-  STATE_ORDER.map((state) => {
-    const since = (claim: IssueClaim) =>
-      time(state === 'unassigned_request' && claim.requests[0] ? claim.requests[0].requestedAt : claim.lastActivityAt);
-    return { state, claims: claims.filter((claim) => claim.state === state).sort((a, b) => since(a) - since(b)) };
-  }).filter((group) => group.claims.length > 0);
-
-export const claimCounts = (contributors: ContributorSummary[]): Map<string, number> =>
-  new Map(contributors.map((person) => [person.login.toLowerCase(), person.activeClaims.length]));
-
-export const needsOverride = (activeClaims: number, policy: ContributorPolicy): boolean =>
-  activeClaims >= policy.maxActiveClaims;
-
-export const daysSince = (iso: string, now: number): number => Math.max(0, Math.floor((now - time(iso)) / DAY_MS));
 
 export const formatAge = (iso: string, now: number): string => {
   const minutes = Math.max(0, Math.floor((now - time(iso)) / 60_000));

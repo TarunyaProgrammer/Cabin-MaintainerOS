@@ -1,10 +1,13 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FolderGit2, GitPullRequest, Keyboard, RefreshCw, Search, Star, User, type LucideIcon } from 'lucide-react';
+import { CircleDot, FolderGit2, GitPullRequest, Keyboard, Plus, RefreshCw, Search, Star, User, type LucideIcon } from 'lucide-react';
 import { refreshEverything, useOpenItem } from '../../hooks';
 import { useInboxStore } from '../../inbox-store';
+import { useIssuesStore } from '../../issues-store';
+import { useNewIssueStore } from '../../new-issue-store';
 import {
   addRecent,
+  issueCommands,
   parseRecent,
   personCommands,
   pullCommands,
@@ -15,6 +18,7 @@ import { fuzzyRank } from '../../lib/fuzzy';
 import { openOnGitHub, openProfile } from '../../lib/github';
 import { NO_FILTERS, repositoryName } from '../../lib/inbox';
 import { isStarred } from '../../lib/repos';
+import { issuePath } from '../../lib/routes';
 import { peopleOf } from '../../lib/stats';
 import { useWorkspaceStore } from '../../workspace-store';
 import { NAVIGATION } from './navigation';
@@ -48,10 +52,12 @@ const iconOf = (command: Command): LucideIcon => {
       return FolderGit2;
     case 'pull':
       return GitPullRequest;
+    case 'issue':
+      return CircleDot;
     case 'person':
       return User;
     case 'action':
-      return { refresh: RefreshCw, shortcuts: Keyboard, star: Star }[target.action];
+      return { refresh: RefreshCw, shortcuts: Keyboard, star: Star, new_issue: Plus }[target.action];
   }
 };
 
@@ -65,12 +71,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onShort
   const [recent] = useState(() => parseRecent(localStorage.getItem(RECENT_KEY)));
 
   const items = useInboxStore((state) => state.snapshot?.items);
+  const issues = useIssuesStore((state) => state.snapshot?.items);
   const overview = useWorkspaceStore((state) => state.overview);
   const prefs = useWorkspaceStore((state) => state.prefs);
   const current = useCurrentRepository();
 
   const commands = useMemo<Command[]>(() => {
     const actions: Command[] = [
+      { id: 'action:new_issue', group: 'Action', label: 'New issue', hint: 'c on the issues page', target: { type: 'action', action: 'new_issue' } },
       { id: 'action:refresh', group: 'Action', label: 'Sync with GitHub', hint: '⌘R', target: { type: 'action', action: 'refresh' } },
       { id: 'action:shortcuts', group: 'Action', label: 'Show keyboard shortcuts', hint: '?', target: { type: 'action', action: 'shortcuts' } },
     ];
@@ -93,10 +101,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onShort
       })),
       ...actions,
       ...pullCommands(items ?? []),
+      ...issueCommands(issues ?? []),
       ...repositoryCommands(overview?.repositories ?? []),
       ...personCommands(peopleOf(overview?.pullHistory ?? []), items ?? []),
     ];
-  }, [items, overview, prefs, current]);
+  }, [items, issues, overview, prefs, current]);
 
   const results = useMemo(
     () =>
@@ -128,6 +137,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onShort
         return openOnGitHub(target.id);
       case 'pull':
         return openItem(target.item);
+      case 'issue':
+        return navigate(issuePath(target.item));
       case 'person': {
         const hasOpen = items?.some((item) => item.author.toLowerCase() === target.login.toLowerCase());
         if (!hasOpen) return openProfile(target.login);
@@ -137,7 +148,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onShort
       case 'action':
         if (target.action === 'refresh') refreshEverything();
         else if (target.action === 'shortcuts') onShortcuts();
-        else if (target.repository) void useWorkspaceStore.getState().toggleStar(target.repository);
+        else if (target.action === 'new_issue') {
+          useNewIssueStore.getState().show();
+          navigate('/issues');
+        } else if (target.repository) void useWorkspaceStore.getState().toggleStar(target.repository);
     }
   };
 
@@ -188,8 +202,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ onClose, onShort
           aria-controls={listId}
           aria-activedescendant={results[active] ? `${listId}-${active}` : undefined}
           aria-autocomplete="list"
-          aria-label="Search pages, repositories, pull requests and people"
-          placeholder="Search pages, repositories, pull requests, people"
+          aria-label="Search pages, repositories, pull requests, issues and people"
+          placeholder="Search pages, pull requests, issues, people"
           spellCheck={false}
           autoComplete="off"
           value={query}

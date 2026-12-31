@@ -1,4 +1,5 @@
 import {
+  CircleDot,
   FolderGit2,
   GitPullRequest,
   History as HistoryIcon,
@@ -27,6 +28,7 @@ export interface NavigationEntry {
 export const NAVIGATION: readonly NavigationEntry[] = [
   { name: 'Dashboard', title: 'Workspace', to: '/dashboard', icon: LayoutDashboard, key: 'd' },
   { name: 'Inbox', to: '/inbox', icon: InboxIcon, key: 'i' },
+  { name: 'Issues', to: '/issues', icon: CircleDot, key: 'u' },
   { name: 'Review Queue', title: 'Review queue', to: '/queue', icon: GitPullRequest, key: 'q' },
   { name: 'Repositories', to: '/repos', icon: FolderGit2, key: 'r' },
   { name: 'Contributors', to: '/contributors', icon: Users, key: 'c' },

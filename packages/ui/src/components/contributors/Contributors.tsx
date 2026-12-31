@@ -1,39 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useContributorsStore } from '../../contributors-store';
+import { useContributorData, useNow } from '../../hooks';
 import { formatAge } from '../../lib/contributors';
-import { ClaimsTab } from './ClaimsTab';
+import { LimitsPopover } from './LimitsPopover';
 import { OverlapsTab } from './OverlapsTab';
 import { PeopleTab } from './PeopleTab';
-import { PolicyForm } from './PolicyForm';
 
-const TABS = ['claims', 'overlaps', 'people'] as const;
+const TABS = ['people', 'overlaps'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_NAMES: Record<Tab, string> = { claims: 'Claims', overlaps: 'Overlaps', people: 'People' };
-const CLOCK_MS = 60 * 1000;
+const TAB_NAMES: Record<Tab, string> = { people: 'People', overlaps: 'Overlaps' };
 
 const Notice: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="rounded-2xl border border-slate-200 bg-appSurface px-6 py-10 text-center text-slate-600">{children}</div>
 );
 
 export const Contributors: React.FC = () => {
-  const { snapshot, policy, hasToken, refreshing, error, load, refresh, receive } = useContributorsStore();
-  const [tab, setTab] = useState<Tab>('claims');
-  const [now, setNow] = useState(Date.now());
+  const { snapshot, policy, hasToken, refreshing, error, refresh } = useContributorsStore();
+  const [tab, setTab] = useState<Tab>('people');
+  const now = useNow();
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
-  useEffect(() => {
-    void load();
-    const unsubscribe = window.electronAPI.onContributorsUpdated(receive);
-    const clock = setInterval(() => setNow(Date.now()), CLOCK_MS);
-    return () => {
-      unsubscribe();
-      clearInterval(clock);
-    };
-  }, [load, receive]);
-
-  useEffect(() => setNow(Date.now()), [snapshot]);
+  useContributorData();
 
   const onTabKey = (event: React.KeyboardEvent) => {
     const index = TABS.indexOf(tab);
@@ -51,7 +40,6 @@ export const Contributors: React.FC = () => {
 
   const hasData = Boolean(snapshot?.fetchedAt);
   const counts: Record<Tab, number> = {
-    claims: snapshot?.claims.length ?? 0,
     overlaps: snapshot?.overlaps.length ?? 0,
     people: snapshot?.contributors.length ?? 0,
   };
@@ -81,8 +69,6 @@ export const Contributors: React.FC = () => {
             ))}
           </div>
           <div id="contributors-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="select-text space-y-4">
-            {tab !== 'overlaps' && <PolicyForm policy={policy} />}
-            {tab === 'claims' && <ClaimsTab snapshot={snapshot} policy={policy} now={now} />}
             {tab === 'overlaps' && <OverlapsTab overlaps={snapshot.overlaps} />}
             {tab === 'people' && <PeopleTab snapshot={snapshot} policy={policy} now={now} />}
           </div>
@@ -92,7 +78,7 @@ export const Contributors: React.FC = () => {
     if (hasToken === false) {
       return (
         <Notice>
-          <p>Cabin needs a GitHub token to read claims and pull requests.</p>
+          <p>Cabin needs a GitHub token to read issues and pull requests.</p>
           <Link to="/settings" className="ui-button-primary mt-4 inline-block">
             Add a token in Settings
           </Link>
@@ -111,18 +97,21 @@ export const Contributors: React.FC = () => {
     <div className="space-y-4 text-slate-700">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="text-slate-600">
-          {snapshot?.fetchedAt ? `Updated ${formatAge(snapshot.fetchedAt, now)}` : 'Who asked for which issue, and who is waiting for you.'}
+          {snapshot?.fetchedAt ? `Updated ${formatAge(snapshot.fetchedAt, now)}` : 'Who works on your repositories, and where they get in each other\'s way.'}
         </p>
         {hasToken !== false && (
-          <button
-            type="button"
-            aria-disabled={refreshing}
-            onClick={() => !refreshing && void refresh(true)}
-            className="ui-button-secondary flex items-center gap-2 !px-4 !py-2 aria-disabled:cursor-default aria-disabled:opacity-60"
-          >
-            <RefreshCw aria-hidden className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-            {refreshing ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <div className="flex items-center gap-2">
+            <LimitsPopover />
+            <button
+              type="button"
+              aria-disabled={refreshing}
+              onClick={() => !refreshing && void refresh(true)}
+              className="ui-button-secondary flex items-center gap-2 !px-4 !py-2 aria-disabled:cursor-default aria-disabled:opacity-60"
+            >
+              <RefreshCw aria-hidden className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
         )}
       </div>
 

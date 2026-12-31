@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { AlertCircle, X } from 'lucide-react';
 import { useInboxStore } from '../inbox-store';
+import { useIssuesStore } from '../issues-store';
 import { useCabinStore } from '../store';
 import { useWorkspaceStore } from '../workspace-store';
 import { CommandPalette } from './shell/CommandPalette';
@@ -26,11 +27,13 @@ const useLiveData = () => {
       }),
       api.onSyncError((message) => useCabinStore.setState({ error: message, errorSource: 'sync' })),
       api.onInboxUpdated(useInboxStore.getState().applySnapshot),
+      api.onIssuesUpdated(useIssuesStore.getState().applySnapshot),
       api.onWorkspaceUpdated(workspace.applyOverview),
       api.onNotificationsUpdated((notifications) => useWorkspaceStore.setState({ notifications })),
     ];
     void useCabinStore.getState().loadSettings();
     void useInboxStore.getState().loadCached();
+    void useIssuesStore.getState().loadCached();
     void workspace.loadCached();
     return () => offs.forEach((off) => off());
   }, []);
@@ -38,6 +41,7 @@ const useLiveData = () => {
   useEffect(() => {
     if (!hasToken) return;
     void useInboxStore.getState().refresh();
+    void useIssuesStore.getState().refresh();
     void useWorkspaceStore.getState().refresh();
   }, [hasToken]);
 };

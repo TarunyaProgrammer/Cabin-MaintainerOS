@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AppNotification, ItemRef } from '@cabin/shared';
+import { useContributorsStore } from './contributors-store';
 import { useInboxStore } from './inbox-store';
+import { useIssuesStore } from './issues-store';
 import { itemKey, needsMaintainer } from './lib/inbox';
 import { openOnGitHub } from './lib/github';
 import { countByRepository, orderRepositories, repoId, isHidden } from './lib/repos';
+import { mergeUpNext } from './lib/issues';
+import { issuePath } from './lib/routes';
 import { splitSnoozed } from './lib/snooze';
 import { useWorkspaceStore } from './workspace-store';
 
@@ -46,6 +50,13 @@ export const useInboxItems = () => {
   }, [items, snoozes, now]);
 };
 
+/** Everything that waits for the user, pull requests and issues, the most urgent first. */
+export const useUpNext = () => {
+  const { needsYou } = useInboxItems();
+  const issues = useIssuesStore((state) => state.snapshot?.items) ?? NO_ITEMS;
+  return useMemo(() => mergeUpNext(needsYou, issues), [needsYou, issues]);
+};
+
 /** Owned repositories in the user's order, split by whether they are hidden. */
 export const useRepositories = () => {
   const repositories = useWorkspaceStore((state) => state.overview?.repositories) ?? NO_ITEMS;
@@ -62,10 +73,19 @@ export const useRepositories = () => {
 
 export const refreshEverything = (): void => {
   void useInboxStore.getState().refresh(true);
+  void useIssuesStore.getState().refresh(true);
   void useWorkspaceStore.getState().refresh(true);
 };
 
-/** Shows an item in the inbox; anything that is not there (issues, closed ones) opens on GitHub. */
+/** Loads people, their claims and the limits, and keeps them up to date while a page shows them. */
+export const useContributorData = (): void => {
+  useEffect(() => {
+    void useContributorsStore.getState().load();
+    return window.electronAPI.onContributorsUpdated(useContributorsStore.getState().receive);
+  }, []);
+};
+
+/** Shows a pull request in the inbox and an issue on its page; what is in neither list opens on GitHub. */
 export const useOpenItem = () => {
   const navigate = useNavigate();
   return (ref: ItemRef, startAction = false) => {
@@ -73,6 +93,8 @@ export const useOpenItem = () => {
     if (useInboxStore.getState().snapshot?.items.some((item) => itemKey(item) === key)) {
       useInboxStore.getState().requestItem({ key, startAction });
       navigate('/inbox');
+    } else if (useIssuesStore.getState().snapshot?.items.some((item) => itemKey(item) === key)) {
+      navigate(issuePath(ref));
     } else {
       openOnGitHub(`${ref.owner}/${ref.repo}`, `/issues/${ref.number}`);
     }
