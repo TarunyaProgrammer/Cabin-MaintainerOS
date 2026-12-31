@@ -4,6 +4,7 @@ import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
 import { ContributorService } from '../contributor-service';
 import { InboxService } from '../inbox-service';
+import { IssueService } from '../issue-service';
 import { SettingsService } from '../settings-service';
 import { SyncService } from '../sync-service';
 import { AutomationService } from '../automation/automation-service';
@@ -15,6 +16,7 @@ export interface IpcContext extends WorkspaceServices {
   sync: SyncService;
   inbox: InboxService;
   contributors: ContributorService;
+  issues: IssueService;
   automation: AutomationService;
   reposDir: string;
   /** Returns one shared client per token. Throws when no token is saved. */

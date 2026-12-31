@@ -8,8 +8,8 @@
     "preload": "src/preload.ts",
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
-    "ipc": "src/ipc/{settings,reviews,ai,github,inbox,contributors,automation,workspace,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
-    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/window.ts, src/validators.ts",
+    "ipc": "src/ipc/{settings,reviews,ai,github,inbox,contributors,automation,workspace,util,issues}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
+    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/issue-service.ts, src/open-issues.ts (shared read), src/issue-draft.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/window.ts, src/validators.ts",
     "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
   },
   "packages/ui": {
@@ -31,7 +31,7 @@
   "packages/github": {
     "type": "GitHub API Client",
     "file": "src/index.ts",
-    "modules": "src/common.ts (CI mapping, partial GraphQL errors, mapLimit), src/inbox.ts (reads), src/inbox-actions.ts (writes), src/workspace.ts (reads). Feature modules take GitHubService.client",
+    "modules": "src/common.ts (CI mapping, partial GraphQL errors, mapLimit), src/inbox.ts (reads), src/inbox-actions.ts (writes), src/workspace.ts (reads), src/issue-facts.ts (the one query for open issues), src/issues.ts (stages, detail, options), src/issue-actions.ts (writes), src/issue-templates.ts. Feature modules take GitHubService.client",
     "library": "Octokit"
   },
   "packages/git": {
@@ -106,7 +106,7 @@ Output: Unified JSON metadata payload.
 `prepare` and the diff for an AI review share one clone, so main runs them one at a time per `owner/repo` (`cloneLock` in `src/clones.ts`).
 
 ### AI CLI Runner
-`packages/providers`: `CliProvider(toolId).review()/.chat()`, `detectTools(paths)`, `locateTool(id, path?)`, `stopAllRuns()`.
+`packages/providers`: `CliProvider(toolId).review()/.chat()/.structured()` (any task with one zod-validated JSON answer), `detectTools(paths)`, `locateTool(id, path?)`, `stopAllRuns()`.
 * Tools: `antigravity` (`agy`), `codex`, `claude`. Each has an adapter in `src/tools/` (`CliTool`): arguments, how the prompt is passed, how the answer is read, extra variables. `src/registry.ts` lists them. To add a tool, extend `AiToolIdSchema`, `AI_TOOL_LABELS`, the registry and the UI texts in `lib/ai.ts`.
 * Shared guarantees in `src/runner.ts`, never per adapter: no shell, empty temporary working directory, environment allowlist, timeout, output cap, process-group kill. No GitHub token and no API keys are passed; tools use their own login.
 * The diff and PR text are written by contributors. `src/prompts.ts` marks them as untrusted data and caps them at 200 KB. `src/output.ts` validates every review with zod.
@@ -119,6 +119,14 @@ Output: Unified JSON metadata payload.
 ### Review History
 * A submitted review stores the AI result that the UI passes in, or `null` when no AI review ran. Never invent one.
 * Resolving locally stores the decision `resolved_locally` with a `null` result and does not contact GitHub.
+
+### Issues
+* `OpenIssuesReader` lets `IssueService` and `ContributorService` share one read of the open issues per cycle. Call `invalidate()` after any change to an issue.
+* `decideStage` is pure. Order: unanswered question, open PR, assignee (quiet after `claimInactiveDays`), requests, free. The stage is never stored by hand.
+* `applyIssueChange` reads the issue again first and answers with a refusal instead of an exception. Labels must exist, because GitHub creates unknown ones silently. An edit needs the `updatedAt` the user saw.
+* Issue writes use `request: { retries: 0, failFast: true }`: never sent twice, and a rate limit is reported at once. A bulk change stops there and marks the rest as not done.
+* Every path that assigns people goes through the shared `assignLock`, so the claim limit holds.
+* `draftIssue` only suggests. It filters labels and similar issues to ones that exist. Never create an issue from it without the user.
 
 ### Automation
 * `AutomationService.evaluate()` turns enabled rules and the last `inbox` / `contributors` snapshots into proposals. It never contacts GitHub.
@@ -172,7 +180,7 @@ Output: Unified JSON metadata payload.
 * `getNotes()` / `saveNote({ key, body })` -> `notes:list` / `notes:save` -> `Promise<Note[]>` (an empty body deletes the note)
 * `getNotifications()` / `markNotificationsRead(ids | 'all')` -> `notifications:list` / `notifications:read` -> `Promise<AppNotification[]>`
 * `onWorkspaceUpdated(callback)` / `onNotificationsUpdated(callback)` -> Listen to `workspace:updated` / `notifications:updated`.
-* `onCommand(callback)` -> Listens to `app:command`: `palette`, `refresh`, `settings`, `go:1`..`go:7`.
+* `onCommand(callback)` -> Listens to `app:command`: `palette`, `refresh`, `settings`, `go:1`..`go:7` (Dashboard, Inbox, Issues, Review Queue, Repositories, Contributors, Automation).
 * `onNavigate(callback)` -> Listens to `app:navigate` with an `ItemRef`. Both keep the last event that arrives before the UI subscribes.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update`.
 * `onReviewLog(callback)` -> Listens to `review:log-update`.
@@ -181,6 +189,12 @@ Output: Unified JSON metadata payload.
 * `getContributorPolicy()` / `saveContributorPolicy(policy)` -> `contributors:get-policy` / `contributors:save-policy`
 * `assignClaim(input)` / `unassignClaim(ref, login)` -> `contributors:assign` / `contributors:unassign` -> `Promise<ActionResult>` (a refusal is `ok: false`, not an exception)
 * `onContributorsUpdated(callback)` -> Listens to `contributors:updated`.
+* `getIssues()` / `refreshIssues(force?)` -> `issues:get` (cached) / `issues:refresh` -> `Promise<IssueSnapshot>`
+* `getIssueDetail(ref)` / `getIssueOptions(owner, repo)` -> `issues:detail` / `issues:options` (cached 10 min)
+* `changeIssues(refs, change)` -> `issues:change` -> `Promise<ActionResult[]>` (duplicate refs are merged)
+* `createIssue(input)` -> `issues:create` -> `Promise<{ ok, message, ref, url }>`
+* `draftIssue({ owner, repo, note, tool? })` -> `issues:draft` -> `Promise<{ draft, similar }>`
+* `onIssuesUpdated(callback)` -> Listens to `issues:updated`.
 * `onSyncError(callback)` -> Listens to `github:sync-error`.
 * `onAssistantResponse(callback)` -> Listens to `review:chat-log` (`AiLogEvent`).
 

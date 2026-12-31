@@ -12,8 +12,14 @@ import type {
   AiToolStatus,
   AppNotification,
   InboxSnapshot,
+  IssueChange,
+  IssueDetail,
+  IssueDraft,
+  IssueOptions,
+  IssueSnapshot,
   ItemRef,
   MergeMethod,
+  NewIssue,
   Note,
   PinnedPullRef,
   PublicSettings,
@@ -227,6 +233,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
   unsnoozeItem: (ref: ItemRef): Promise<Snooze[]> => ipcRenderer.invoke('snooze:remove', ref),
   getNotes: (): Promise<Note[]> => ipcRenderer.invoke('notes:list'),
   saveNote: (note: Pick<Note, 'key' | 'body'>): Promise<Note[]> => ipcRenderer.invoke('notes:save', note),
+
+  // Issues
+  getIssues: (): Promise<IssueSnapshot> => ipcRenderer.invoke('issues:get'),
+  refreshIssues: (force?: boolean): Promise<IssueSnapshot> => ipcRenderer.invoke('issues:refresh', force),
+  onIssuesUpdated: (callback: (snapshot: IssueSnapshot) => void) => subscribe('issues:updated', callback),
+  getIssueDetail: (ref: ItemRef): Promise<IssueDetail> => ipcRenderer.invoke('issues:detail', ref),
+  getIssueOptions: (owner: string, repo: string): Promise<IssueOptions> =>
+    ipcRenderer.invoke('issues:options', owner, repo),
+  changeIssues: (refs: ItemRef[], change: IssueChange): Promise<ActionResult[]> =>
+    ipcRenderer.invoke('issues:change', refs, change),
+  createIssue: (input: NewIssue): Promise<{ ok: boolean; message: string; ref: ItemRef | null; url: string | null }> =>
+    ipcRenderer.invoke('issues:create', input),
+  draftIssue: (input: {
+    owner: string;
+    repo: string;
+    note: string;
+    tool?: AiToolId;
+  }): Promise<{ draft: IssueDraft; similar: { number: number; title: string }[] }> =>
+    ipcRenderer.invoke('issues:draft', input),
 
   // Notifications and menu commands
   getNotifications: (): Promise<AppNotification[]> => ipcRenderer.invoke('notifications:list'),

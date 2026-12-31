@@ -9,6 +9,10 @@ export * from './workspace';
 
 export * from './contributors';
 export * from './claim-actions';
+export * from './issue-facts';
+export * from './issues';
+export * from './issue-actions';
+export * from './issue-templates';
 
 export * from './weekly-report';
 
@@ -159,6 +163,25 @@ function mapPullRequest(node: any): PullRequest {
   };
 }
 
+/**
+ * Octokit waits for a rate limit to end, up to an hour, and then sends the request once more.
+ * Requests marked `failFast` report the limit at once, so an action never hangs.
+ */
+export const waitsForRateLimit = (request: { failFast?: boolean; retryCount?: number }): boolean =>
+  !request.failFast && request.retryCount === 0;
+
+function createClient(token: string): Octokit {
+  const onLimit = (_retryAfter: number, options: any, octokit: any): boolean => {
+    octokit.log.warn(`GitHub rate limit reached for ${options.method} ${options.url}`);
+    return waitsForRateLimit(options.request);
+  };
+  return new Octokit({
+    auth: token,
+    log: createSafeLog(token),
+    throttle: { onRateLimit: onLimit, onSecondaryRateLimit: onLimit },
+  });
+}
+
 export class GitHubService {
   private octokit: Octokit | null = null;
   private token: string;
@@ -168,7 +191,7 @@ export class GitHubService {
     if (octokit) {
       this.octokit = octokit;
     } else if (token) {
-      this.octokit = new Octokit({ auth: token, log: createSafeLog(token) });
+      this.octokit = createClient(token);
     }
   }
 

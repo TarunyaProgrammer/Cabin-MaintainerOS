@@ -45,6 +45,10 @@ const REFUSED_LATER = /\b(?:but|however|although|though|unfortunately|except)\b.
 // "How can I fix this" and "why did you assign me" ask for something else
 const ASKING = /\b(?:how|why|where|what|which|who|did you|did they|will you ever|do i|before|until|unless|told)(?: [a-z]+)?$/;
 
+// "Is this still open? I would like to take it." The first part needs no answer of its own
+const CLAIM_COURTESY =
+  /^(?:(?:hi|hey|hello|sir|and|so|also|please|@[a-z0-9-]+)[ ,]+)*(?:(?:is|has) (?:this|it|that|the issue|anyone|anybody|someone)\b.*\b(?:open|free|available|unassigned|taken|assigned|claimed|working|work|grabs|okay|ok|fine|alright)\b|(?:may|can|could|should|shall) i(?: (?:start|begin|proceed|go ahead).*)?$|(?:would|will) (?:that|this|it) be (?:ok|okay|fine|alright|possible)\b)/;
+
 /** Text the author wrote as prose: no quotes, code, HTML comments or invisible characters. */
 export function ownWords(body: string): string {
   const lines: string[] = [];
@@ -106,6 +110,20 @@ function isWithdrawal(sentence: string, isQuestion: boolean): boolean {
   return WITHDRAWALS.some((pattern) => pattern.test(sentence));
 }
 
+interface Sentence {
+  text: string;
+  isQuestion: boolean;
+}
+
+const sentencesOf = (line: string): Sentence[] =>
+  (line.match(/[^.!?]+[.!?]*/g) ?? []).map((part) => ({
+    isQuestion: part.includes('?'),
+    text: part
+      .replace(/[.!?]+$/, '')
+      .replace(/^[\s\-+,]+|[\s,;:]+$/g, '')
+      .trim(),
+  }));
+
 /**
  * Whether a comment asks for the issue or gives it back. Prefers missing an unusual phrase over
  * reading a claim into a remark. When a comment says both, the last statement counts.
@@ -121,15 +139,26 @@ export function readClaimIntent(body: string, author: string, issueNumber?: numb
       }
       continue;
     }
-    for (const part of line.match(/[^.!?]+[.!?]*/g) ?? []) {
-      const isQuestion = part.includes('?');
-      const sentence = part
-        .replace(/[.!?]+$/, '')
-        .replace(/^[\s\-+,]+|[\s,;:]+$/g, '')
-        .trim();
-      if (isClaim(sentence, isQuestion)) intent = 'claim';
-      else if (isWithdrawal(sentence, isQuestion)) intent = 'withdraw';
+    for (const { text, isQuestion } of sentencesOf(line)) {
+      if (isClaim(text, isQuestion)) intent = 'claim';
+      else if (isWithdrawal(text, isQuestion)) intent = 'withdraw';
     }
   }
   return intent;
+}
+
+/**
+ * Whether a comment wants an answer from the maintainer: it asks something, or mentions them.
+ * Asking for the issue itself is a claim, not a question, and so are the polite phrases around it.
+ */
+export function asksMaintainer(body: string, author: string, maintainer: string, issueNumber?: number): boolean {
+  const words = ownWords(body);
+  const isRequest = readClaimIntent(body, author, issueNumber) !== null;
+  const asks = normalise(words, issueNumber)
+    .split('\n')
+    .flatMap(sentencesOf)
+    .some(({ text, isQuestion }) => isQuestion && text && !isClaim(text, true) && !(isRequest && CLAIM_COURTESY.test(text)));
+  if (asks) return true;
+  const mention = new RegExp(`(?:^|[^\\w/])@${maintainer}(?![\\w-])`, 'i');
+  return !isRequest && mention.test(words);
 }

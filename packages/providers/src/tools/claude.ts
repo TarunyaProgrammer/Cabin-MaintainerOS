@@ -1,4 +1,4 @@
-import { excerpt, REVIEW_JSON_SCHEMA } from '../output';
+import { excerpt } from '../output';
 import { CliTool } from './types';
 
 interface PrintResult {
@@ -22,7 +22,7 @@ export const claude: CliTool = {
   extraEnv: ['CLAUDE_CONFIG_DIR'],
   streamsAnswer: false,
 
-  prepare: async ({ kind, prompt }) => ({
+  prepare: async ({ jsonSchema, prompt }) => ({
     args: [
       '-p',
       '--tools', '',
@@ -31,7 +31,7 @@ export const claude: CliTool = {
       '--safe-mode',
       '--no-session-persistence',
       '--output-format', 'json',
-      ...(kind === 'review' ? ['--json-schema', JSON.stringify(REVIEW_JSON_SCHEMA)] : []),
+      ...(jsonSchema ? ['--json-schema', JSON.stringify(jsonSchema)] : []),
     ],
     stdin: prompt,
   }),

@@ -2,6 +2,7 @@ import { promises as fs, existsSync } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { AiToolId } from '@cabin/shared';
 import { CliProvider, MAX_OUTPUT_CHARS, MAX_UNTRUSTED_BYTES, stopAllRuns } from '../src/index';
 
@@ -178,6 +179,43 @@ describe.each(TOOLS)('process isolation of %s', (tool) => {
     );
     expect(logs).toEqual(tool === 'antigravity' ? ['It adds a flag.'] : []);
     await expect(chat(await recordingCli(encode(tool, '\n')), tool)).rejects.toThrow(/empty answer/);
+  });
+});
+
+describe.each(TOOLS)('structured answers from %s', (tool) => {
+  const jsonSchema = { type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false };
+  const ask = (executablePath: string, content = 'evil title') =>
+    new CliProvider(tool).structured({
+      noun: 'issue draft',
+      executablePath,
+      schema: z.object({ title: z.string().min(1) }),
+      jsonSchema,
+      prompt: {
+        task: 'Write an issue.',
+        untrusted: [{ label: 'open issues', content }, { label: 'more', content: 'rest' }],
+        request: { label: 'Note', text: 'it crashes' },
+        shape: '{"title": "..."}',
+      },
+    });
+
+  it('marks foreign text, passes the schema and validates the answer', async () => {
+    vi.stubEnv('GITHUB_TOKEN', 'ghp_secret');
+    expect(await ask(await recordingCli(encode(tool, '{"title":"Crash"}')))).toEqual({ title: 'Crash' });
+    const call = await recordedCall();
+    expect(promptOf(tool, call)).toMatch(/<<<BEGIN UNTRUSTED (\w+)>>>\nevil title\n<<<END UNTRUSTED \1>>>[\s\S]*Note:\nit crashes/);
+    expect(call.env.GITHUB_TOKEN).toBeUndefined();
+    if (tool === 'codex') expect(call.schema).toEqual(jsonSchema);
+    if (tool === 'claude') expect(JSON.parse(call.argv[call.argv.indexOf('--json-schema') + 1])).toEqual(jsonSchema);
+    await expect(ask(await recordingCli(encode(tool, '{"title":""}')))).rejects.toThrow(/invalid issue draft \(title/);
+    await expect(ask(await recordingCli(encode(tool, 'Sure!')))).rejects.toThrow(/did not return a JSON issue draft/);
+  });
+
+  it('caps all foreign text together', async () => {
+    await ask(await recordingCli(encode(tool, '{"title":"Crash"}')), 'x'.repeat(MAX_UNTRUSTED_BYTES + 5));
+    const prompt = promptOf(tool, await recordedCall());
+    expect(prompt.length).toBeLessThan(MAX_UNTRUSTED_BYTES + 3000);
+    expect(prompt).toContain('was cut off');
+    expect(prompt).not.toContain('\nrest\n');
   });
 });
 

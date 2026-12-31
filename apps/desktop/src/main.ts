@@ -8,6 +8,9 @@ import { GitHubService } from '@cabin/github';
 import { stopAllRuns } from '@cabin/providers';
 import { InboxService } from './inbox-service';
 import { ContributorService } from './contributor-service';
+import { IssueService } from './issue-service';
+import { KeyedLock } from './keyed-lock';
+import { OpenIssuesReader } from './open-issues';
 import { registerIpcHandlers } from './ipc';
 import { IpcContext } from './ipc/context';
 import { SecureStorage, SettingsService } from './settings-service';
@@ -104,8 +107,14 @@ async function createContext(): Promise<IpcContext> {
     },
   });
 
-  const contributors = new ContributorService({
+  const openIssues = new OpenIssuesReader();
+  const assignLock = new KeyedLock();
+
+  const contributors: ContributorService = new ContributorService({
     db,
+    openIssues,
+    assignLock,
+    onChanged: () => void issues.refreshAfterAction(),
     getGitHub: findGitHub,
     getInbox: () => inbox.refresh(),
     onUpdated: (snapshot) => {
@@ -113,6 +122,16 @@ async function createContext(): Promise<IpcContext> {
       void automation.evaluateInBackground();
       void workspaceServices.notifications.update();
     },
+  });
+
+  const issues = new IssueService({
+    db,
+    openIssues,
+    assignLock,
+    getClient: async () => (await findGitHub())?.client ?? null,
+    getPolicy: () => contributors.getPolicy(),
+    onUpdated: (snapshot) => send('issues:updated', snapshot),
+    onChanged: () => contributors.refreshAfterChange(),
   });
 
   const getGitHub = async () => {
@@ -144,6 +163,7 @@ async function createContext(): Promise<IpcContext> {
     sync,
     inbox,
     contributors,
+    issues,
     automation,
     ...workspaceServices,
     reposDir,
@@ -165,6 +185,7 @@ async function start() {
     void ctx.sync.syncInBackground();
     void ctx.inbox.refreshInBackground();
     void ctx.contributors.refreshInBackground(); // Shares the inbox refresh above
+    void ctx.issues.refreshInBackground(); // Shares its read of the issues with contributors
     void ctx.workspace.refreshInBackground();
   };
   setTimeout(syncAll, INITIAL_SYNC_DELAY_MS);

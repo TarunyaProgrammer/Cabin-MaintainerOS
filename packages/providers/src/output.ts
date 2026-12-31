@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { ReviewResult, ReviewResultSchema } from '@cabin/shared';
 
 const MAX_JSON_CANDIDATES = 200;
@@ -53,32 +54,40 @@ export function excerptEnd(output: string): string {
   return line.length > EXCERPT_CHARS ? `Output: ...${line.slice(-EXCERPT_CHARS)}` : excerpt(line);
 }
 
+const AnsweredReviewSchema = ReviewResultSchema.omit({ tool: true }).refine(
+  ({ confidence }) => confidence >= 0 && confidence <= 100,
+  { path: ['confidence'], message: 'must be between 0 and 100' }
+);
+
 export function parseReview(label: string, output: string): ReviewResult {
+  return parseAnswer(label, 'review', AnsweredReviewSchema, output);
+}
+
+/** Finds the one JSON object in an answer that fits the schema. `noun` names it in error messages. */
+export function parseAnswer<T>(label: string, noun: string, schema: z.ZodType<T>, output: string): T {
   const candidates = extractJsonObjects(output);
   if (candidates.length === 0) {
-    throw new Error(`${label} did not return a JSON review. ${excerpt(output)}`);
+    throw new Error(`${label} did not return a JSON ${noun}. ${excerpt(output)}`);
   }
 
-  const valid = new Map<string, ReviewResult>();
+  const valid = new Map<string, T>();
   let problem = '';
   for (const candidate of candidates) {
-    const parsed = ReviewResultSchema.omit({ tool: true }).safeParse(candidate);
-    if (!parsed.success) {
-      problem = parsed.error.issues.map((i) => `${i.path.join('.') || 'root'}: ${i.message}`).slice(0, 3).join('; ');
-    } else if (parsed.data.confidence < 0 || parsed.data.confidence > 100) {
-      problem = 'confidence: must be between 0 and 100';
-    } else {
+    const parsed = schema.safeParse(candidate);
+    if (parsed.success) {
       valid.set(JSON.stringify(parsed.data), parsed.data);
+    } else {
+      problem = parsed.error.issues.map((i) => `${i.path.join('.') || 'root'}: ${i.message}`).slice(0, 3).join('; ');
     }
   }
 
-  // One of several reviews may be quoted from the diff, so picking one would let its author choose the verdict.
+  // One of several may be quoted from untrusted text, so picking one would let its author choose the answer.
   if (valid.size > 1) {
-    throw new Error(`${label} returned several conflicting reviews. ${excerpt(output)}`);
+    throw new Error(`${label} returned several conflicting ${noun}s. ${excerpt(output)}`);
   }
   const [result] = valid.values();
-  if (!result) {
-    throw new Error(`${label} returned an invalid review (${problem}). ${excerpt(output)}`);
+  if (result === undefined) {
+    throw new Error(`${label} returned an invalid ${noun} (${problem}). ${excerpt(output)}`);
   }
   return result;
 }

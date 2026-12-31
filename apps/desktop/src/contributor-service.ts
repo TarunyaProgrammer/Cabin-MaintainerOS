@@ -10,6 +10,7 @@ import {
   ItemRef,
 } from '@cabin/shared';
 import { KeyedLock } from './keyed-lock';
+import type { OpenIssuesReader } from './open-issues';
 
 const THROTTLE_MS = 5 * 60 * 1000;
 const SNAPSHOT_KEY = 'contributors';
@@ -21,15 +22,23 @@ export interface ContributorDependencies {
   getGitHub(): Promise<Pick<GitHubService, 'client'> | null>;
   getInbox(): Promise<InboxSnapshot>;
   onUpdated(snapshot: ContributorSnapshot): void;
+  /** Shares one read of the open issues with the issue list. */
+  openIssues?: OpenIssuesReader;
+  /** Shared with every other path that assigns people, so two of them cannot both pass the limit. */
+  assignLock?: KeyedLock;
+  /** After an assignment or a policy change, for other data that depends on them. */
+  onChanged?(): void;
 }
 
 export class ContributorService {
   private lastRefresh = 0;
   private lastGitHub: unknown = null;
   private inFlight: Promise<ContributorSnapshot> | null = null;
-  private actions = new KeyedLock();
+  private readonly actions: KeyedLock;
 
-  constructor(private deps: ContributorDependencies) {}
+  constructor(private deps: ContributorDependencies) {
+    this.actions = deps.assignLock ?? new KeyedLock();
+  }
 
   async getSnapshot(): Promise<ContributorSnapshot> {
     return (await this.deps.db.getDocument<ContributorSnapshot>(SNAPSHOT_KEY)) ?? EMPTY_CONTRIBUTOR_SNAPSHOT;
@@ -43,10 +52,12 @@ export class ContributorService {
   async savePolicy(policy: ContributorPolicy): Promise<void> {
     await this.deps.db.saveDocument(POLICY_KEY, policy);
     this.refreshAfterChange();
+    this.deps.onChanged?.();
   }
 
   /** Callers that arrive during a refresh share its result. A failed refresh leaves the saved data as it was. */
   async refresh(force: boolean = false): Promise<ContributorSnapshot> {
+    const requestedAt = Date.now();
     const github = await this.deps.getGitHub();
     if (!github) {
       if (force) throw new Error('No GitHub token is saved. Add one in Settings.');
@@ -56,7 +67,7 @@ export class ContributorService {
       // A new token brings a new client, whose data must not wait for the throttle
       const isFresh = this.lastGitHub === github && Date.now() - this.lastRefresh < THROTTLE_MS;
       if (isFresh && !force) return this.getSnapshot();
-      this.inFlight = this.run(github).finally(() => {
+      this.inFlight = this.run(github, force ? requestedAt : undefined).finally(() => {
         this.inFlight = null;
       });
     }
@@ -82,13 +93,17 @@ export class ContributorService {
       const github = await this.deps.getGitHub();
       if (!github) throw new Error('No GitHub token is saved. Add one in Settings.');
       const result = await action(github.client);
-      if (result.ok) this.refreshAfterChange();
+      if (result.ok) {
+        this.deps.openIssues?.invalidate();
+        this.refreshAfterChange();
+        this.deps.onChanged?.();
+      }
       return result;
     });
   }
 
   /** A refresh that is already running may have read the old state, so this one starts after it. */
-  private refreshAfterChange(): void {
+  refreshAfterChange(): void {
     this.lastRefresh = 0;
     const running: Promise<unknown> = this.inFlight ?? Promise.resolve();
     void running
@@ -100,12 +115,14 @@ export class ContributorService {
       .catch((err) => console.error('[Contributors] Refresh failed:', err.message));
   }
 
-  private async run(github: Pick<GitHubService, 'client'>): Promise<ContributorSnapshot> {
+  /** `freshSince` is set when the user asked for current data. */
+  private async run(github: Pick<GitHubService, 'client'>, freshSince?: number): Promise<ContributorSnapshot> {
     const previous = await this.getSnapshot();
     let snapshot: ContributorSnapshot;
     try {
       const { inbox, warning } = await this.readInbox();
-      snapshot = await fetchContributorData(github.client, inbox, await this.getPolicy(), previous, new Date());
+      const open = await this.deps.openIssues?.read(github.client, freshSince);
+      snapshot = await fetchContributorData(github.client, inbox, await this.getPolicy(), previous, new Date(), open);
       if (warning) snapshot.warnings.push({ repository: '', message: warning });
     } catch (err: any) {
       throw new Error(`Contributor refresh failed: ${err.message}`);

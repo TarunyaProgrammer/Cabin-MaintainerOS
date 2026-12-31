@@ -1,7 +1,7 @@
 import type { MenuItemConstructorOptions } from 'electron';
 
 // Same order as NAVIGATION in packages/ui/src/components/shell/navigation.ts
-const SECTIONS = ['Dashboard', 'Inbox', 'Review Queue', 'Repositories', 'Contributors', 'Automation', 'History'];
+const SECTIONS = ['Dashboard', 'Inbox', 'Issues', 'Review Queue', 'Repositories', 'Contributors', 'Automation'];
 
 export interface MenuOptions {
   appName: string;

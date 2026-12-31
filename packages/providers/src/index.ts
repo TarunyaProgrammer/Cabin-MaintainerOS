@@ -1,27 +1,56 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import type { z } from 'zod';
 import { AI_TOOL_LABELS, AiToolId, ReviewResult } from '@cabin/shared';
-import { excerptEnd, parseReview } from './output';
-import { buildChatPrompt, buildReviewPrompt, MAX_UNTRUSTED_BYTES } from './prompts';
+import { excerptEnd, parseAnswer, parseReview, REVIEW_JSON_SCHEMA } from './output';
+import {
+  buildChatPrompt,
+  buildReviewPrompt,
+  buildStructuredPrompt,
+  MAX_UNTRUSTED_BYTES,
+  StructuredPromptInput,
+} from './prompts';
 import { TOOLS } from './registry';
 import { DEFAULT_TIMEOUT_MS, runCli, withTempDir } from './runner';
 
 export { detectTools, locateTool } from './registry';
 export { MAX_UNTRUSTED_BYTES } from './prompts';
+export type { StructuredPromptInput, UntrustedPart } from './prompts';
 export { DEFAULT_TIMEOUT_MS, MAX_OUTPUT_CHARS, stopAllRuns } from './runner';
 
 interface RunOptions {
-  prNumber: number;
   executablePath: string;
-  onLog: (chunk: string) => void;
   signal?: AbortSignal;
 }
 
-export interface ReviewRequest extends RunOptions {
+interface PullRequestOptions extends RunOptions {
+  prNumber: number;
+  onLog: (chunk: string) => void;
+}
+
+/** What one run needs beyond the prompt. */
+interface OutputOptions {
+  jsonSchema?: object;
+  /** Receives stdout of tools that write their answer progressively. */
+  onAnswer?: (chunk: string) => void;
+  onErrorOutput?: (chunk: string) => void;
+}
+
+export interface StructuredRequest<T> extends RunOptions {
+  /** Names the answer in error messages, e.g. "issue draft". */
+  noun: string;
+  prompt: StructuredPromptInput;
+  /** Every answer is validated with this. */
+  schema: z.ZodType<T>;
+  /** The same shape as strict JSON Schema, for tools that can enforce one. */
+  jsonSchema: object;
+}
+
+export interface ReviewRequest extends PullRequestOptions {
   diff: string;
 }
 
-export interface ChatRequest extends RunOptions {
+export interface ChatRequest extends PullRequestOptions {
   question: string;
   context: string;
 }
@@ -30,6 +59,8 @@ export interface AIProvider {
   review(request: ReviewRequest): Promise<ReviewResult>;
   /** Here onLog receives only the answer itself, from tools that write it progressively. */
   chat(request: ChatRequest): Promise<string>;
+  /** Any other task whose answer is one validated JSON object. */
+  structured<T>(request: StructuredRequest<T>): Promise<T>;
 }
 
 export class CliProvider implements AIProvider {
@@ -53,7 +84,11 @@ export class CliProvider implements AIProvider {
     onLog(`[Cabin AI] ${this.label} is reviewing PR #${prNumber}...\n`);
     let output: string;
     try {
-      output = await this.run('review', text, { ...options, prNumber, onLog });
+      output = await this.run(text, options, {
+        jsonSchema: REVIEW_JSON_SCHEMA,
+        onAnswer: onLog,
+        onErrorOutput: (chunk) => onLog(`[CLI Error] ${chunk}`),
+      });
     } catch (err) {
       onLog(`[Cabin AI] ${(err as Error).message}\n`);
       throw err;
@@ -62,12 +97,21 @@ export class CliProvider implements AIProvider {
     return truncated ? { ...result, estimatedApprovalRecommendation: 'needs_manual_review' } : result;
   }
 
-  async chat({ question, context, ...options }: ChatRequest): Promise<string> {
-    const { text } = buildChatPrompt(options.prNumber, question, context);
-    return this.run('chat', text, options);
+  async chat({ question, context, prNumber, onLog, ...options }: ChatRequest): Promise<string> {
+    const { text } = buildChatPrompt(prNumber, question, context);
+    return this.run(text, options, { onAnswer: onLog });
   }
 
-  private run(kind: 'review' | 'chat', prompt: string, { executablePath, onLog, signal }: RunOptions): Promise<string> {
+  async structured<T>({ noun, prompt, schema, jsonSchema, ...options }: StructuredRequest<T>): Promise<T> {
+    const output = await this.run(buildStructuredPrompt(prompt).text, options, { jsonSchema });
+    return parseAnswer(this.label, noun, schema, output);
+  }
+
+  private run(
+    prompt: string,
+    { executablePath, signal }: RunOptions,
+    { jsonSchema, onAnswer, onErrorOutput }: OutputOptions
+  ): Promise<string> {
     const tool = TOOLS[this.toolId];
     return withTempDir(async (ioDir) => {
       // Never the contributor's checkout: its files could configure or instruct the CLI.
@@ -77,13 +121,13 @@ export class CliProvider implements AIProvider {
       const { code, signal: exitSignal, stdout, stderr } = await runCli({
         label: this.label,
         executable: executablePath,
-        ...(await tool.prepare({ kind, prompt, ioDir })),
+        ...(await tool.prepare({ prompt, jsonSchema, ioDir })),
         cwd,
         extraEnv: tool.extraEnv,
         timeoutMs: this.timeoutMs,
         signal,
-        onStdout: tool.streamsAnswer ? onLog : undefined,
-        onStderr: tool.streamsAnswer && kind === 'review' ? (chunk) => onLog(`[CLI Error] ${chunk}`) : undefined,
+        onStdout: tool.streamsAnswer ? onAnswer : undefined,
+        onStderr: tool.streamsAnswer ? onErrorOutput : undefined,
       });
       if (code !== 0) {
         const reason = code === null ? `was killed by ${exitSignal}` : `exited with code ${code}`;

@@ -1,8 +1,9 @@
 import { AiToolId } from '@cabin/shared';
 
 export interface ToolRequest {
-  kind: 'review' | 'chat';
   prompt: string;
+  /** Shape of the answer, for tools that can enforce one. Without it the answer is plain text. */
+  jsonSchema?: object;
   /** Private directory for files exchanged with the CLI. It is not the working directory. */
   ioDir: string;
 }

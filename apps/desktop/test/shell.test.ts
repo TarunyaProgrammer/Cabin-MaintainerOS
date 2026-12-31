@@ -16,6 +16,8 @@ it('offers the edit menu and commands, but never a page reload', () => {
   const press = (accelerator: string) => (items.find((entry) => entry.accelerator === accelerator)!.click as any)();
   ['K', 'R', ',', '1', '7'].forEach((key) => press(`CmdOrCtrl+${key}`));
   expect(sendCommand.mock.calls.flat()).toEqual(['palette', 'refresh', 'settings', 'go:1', 'go:7']);
+  const sections = items.filter(({ accelerator }) => /^CmdOrCtrl\+\d$/.test(accelerator ?? '')).map(({ label }) => label);
+  expect(sections).toEqual(['Dashboard', 'Inbox', 'Issues', 'Review Queue', 'Repositories', 'Contributors', 'Automation']);
 });
 
 it('restores a window only where it can be reached', () => {

@@ -1,6 +1,5 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { REVIEW_JSON_SCHEMA } from '../output';
 import { MAX_OUTPUT_CHARS } from '../runner';
 import { CliTool } from './types';
 
@@ -30,7 +29,7 @@ export const codex: CliTool = {
   extraEnv: ['CODEX_HOME'],
   streamsAnswer: false,
 
-  async prepare({ kind, prompt, ioDir }) {
+  async prepare({ jsonSchema, prompt, ioDir }) {
     const args = [
       'exec',
       '--sandbox', 'read-only',
@@ -43,9 +42,9 @@ export const codex: CliTool = {
       ...DISABLED_FEATURES.flatMap((feature) => ['--disable', feature]),
       '-o', path.join(ioDir, ANSWER_FILE),
     ];
-    if (kind === 'review') {
+    if (jsonSchema) {
       const schemaPath = path.join(ioDir, 'schema.json');
-      await fs.writeFile(schemaPath, JSON.stringify(REVIEW_JSON_SCHEMA));
+      await fs.writeFile(schemaPath, JSON.stringify(jsonSchema));
       args.push('--output-schema', schemaPath);
     }
     return { args: [...args, '-'], stdin: prompt };
