@@ -86,7 +86,7 @@ Dev/
     ├── ui/                         # React UI Frontend (Vite + Tailwind + Zustand + Router)
     ├── database/                   # SQLite controller (sqlite3 + sqlite promise wrapper)
     ├── github/                     # Octokit adapter for GitHub API reviews & comments
-    ├── git/                        # simple-git wrapper for repository checkouts
+    ├── git/                        # git CLI wrapper for repository checkouts
     ├── workers/                    # Pipeline workers (Git, CI, DCO, Merge, Discussion, Context)
     ├── review-engine/              # Orchestrator running pipeline workers in series
     ├── providers/                  # AI Providers (runs the Antigravity, Codex or Claude CLI)
@@ -97,11 +97,12 @@ Dev/
 
 ## 🚀 How It Works
 
-### 1. Unified Review Inbox
-Instead of the noisy GitHub notification feed, Cabin provides a focused queue representing the state of every pending PR:
-* **Ready for Review**: CI passed, mergeable, AI checks complete.
-* **Blocked / Attention Needed**: CI failing, merge conflicts detected.
-* **Awaiting Contributor**: Feedback requested, waiting on fixes.
+### 1. Maintainer Workspace
+* **Dashboard**: pull request timeline, merge trend, the next thing to do, and your repositories. Star them and drag them into your own order.
+* **Inbox**: every open pull request on your repositories, sorted by what it needs from you: approve CI, review or merge. Snooze items, keep private notes and merge dependency updates together.
+* **Contributors**: who asked for which issue, inactive claims, overlapping pull requests and an overview of people.
+* **Automation**: rules that suggest comments, labels and assignments. Nothing is sent until you approve that exact suggestion.
+* **Command palette**: `Cmd+K` to jump anywhere, `?` for all shortcuts.
 
 ### 2. Git & Workspace Manager
 When you click a PR in the dashboard, the local Git Engine performs the heavy lifting:
@@ -130,9 +131,9 @@ Review findings are mapped to editable markdown templates. You can click a butto
 ## 🛠️ Development Setup & How to Run
 
 ### Prerequisites
-* **Node.js**: Version 18 or higher is required.
+* **Node.js**: Version 22.12 or higher is required.
 * **Git CLI**: Installed and configured on your machine's path.
-* **GitHub Personal Access Token (PAT)**: Set up with `repo` permissions to allow reading repositories, issues, PRs, and comments.
+* **GitHub Personal Access Token (PAT)**: A classic token with the `repo` scope. Add `workflow` only to merge pull requests that change workflow files. Cabin encrypts it with your system keychain.
 
 ### 1. Initial Installation
 Clone the repository, navigate to the directory, and install all workspace dependencies:
@@ -182,10 +183,7 @@ To run Cabin in local development with hot-reloading for the frontend:
 
 #### 2. Port `5173` is already in use
 * **Cause**: Another Vite process is running.
-* **Fix**: Find and kill the process using port 5173, or let Vite assign a different port. Note that if Vite uses a different port (e.g. `5174`), you may need to update the load URL in `apps/desktop/src/main.ts` (around line 59) to match:
-  ```typescript
-  mainWindow.loadURL('http://localhost:5174');
-  ```
+* **Fix**: Find and kill the process using port 5173, or let Vite assign a different port. Note that if Vite uses a different port (e.g. `5174`), you may need to update the load URL in `apps/desktop/src/window.ts` (`DEV_URL`) to match.
 
 #### 3. Database lock or migration issues
 * **Cause**: Schema changes mismatch with local database.
