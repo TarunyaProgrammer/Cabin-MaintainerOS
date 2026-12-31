@@ -1,7 +1,8 @@
 import React from 'react';
-import { HashRouter as Router, Routes, Route } from 'react-router-dom';
+import { HashRouter as Router, Navigate, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Layout } from './components/Layout';
+import { Inbox } from './components/inbox/Inbox';
 import { Dashboard } from './components/Dashboard';
 import { ReviewQueue } from './components/ReviewQueue';
 import { Repositories } from './components/Repositories';
@@ -24,7 +25,9 @@ export const App: React.FC = () => {
       <Router>
         <Routes>
           <Route element={<Layout />}>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<Navigate to="/inbox" replace />} />
+            <Route path="/inbox" element={<Inbox />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/queue" element={<ReviewQueue />} />
             <Route path="/repos" element={<Repositories />} />
             <Route path="/history" element={<History />} />

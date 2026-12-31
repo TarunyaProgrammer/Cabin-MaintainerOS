@@ -39,6 +39,19 @@
     transform: translateY(-2px);
   }
 
+  /* Same surface as ui-card for large lists, without the hover lift */
+  .ui-panel {
+    @apply bg-appSurface rounded-3xl border border-appBorder shadow-[0_8px_30px_rgb(15,23,42,0.03)];
+  }
+
+  .ui-focus {
+    @apply outline-none focus-visible:ring-2 focus-visible:ring-brandGreen focus-visible:ring-offset-2;
+  }
+
+  .ui-dialog {
+    animation: dialog-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
   .ui-card-indigo {
     @apply bg-brandGreenLight rounded-3xl border border-emerald-100 shadow-[0_8px_30px_rgb(16,185,129,0.02)];
     transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -92,5 +105,25 @@
   }
   .ui-input:focus {
     @apply border-brandGreen ring-1 ring-brandGreen;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog {
+    animation: none;
+  }
+  .ui-button-primary,
+  .ui-button-secondary {
+    transition: none;
+  }
+  .ui-button-primary:active:not(:disabled) {
+    transform: none;
   }
 }

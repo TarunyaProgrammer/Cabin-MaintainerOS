@@ -25,3 +25,11 @@ export const isSamePullRequest = (
   item.prNumber === ref.prNumber &&
   item.repoOwner.toLowerCase() === ref.owner.toLowerCase() &&
   item.repoName.toLowerCase() === ref.repo.toLowerCase();
+
+const INBOX_PATH = '/inbox';
+
+/** Router state for links from the inbox, so the review page can lead back to it. */
+export const fromInbox = { from: INBOX_PATH };
+
+export const reviewBackPath = (state: unknown): string =>
+  (state as { from?: unknown } | null)?.from === INBOX_PATH ? INBOX_PATH : '/queue';

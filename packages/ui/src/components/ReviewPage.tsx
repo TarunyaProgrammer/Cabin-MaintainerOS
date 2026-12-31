@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Play, 
@@ -22,20 +22,21 @@ import { errorMessage } from '../lib/errors';
 import { safeExternalUrl } from '../lib/links';
 import { sessionDecision } from '../lib/decisions';
 import { APPROVE_DRAFT, REQUEST_CHANGES_DRAFT, buildReviewDraft } from '../lib/draft';
-import { isSamePullRequest, parseReviewParams, reviewPath, type PullRequestRef } from '../lib/routes';
+import { isSamePullRequest, parseReviewParams, reviewBackPath, reviewPath, type PullRequestRef } from '../lib/routes';
 
 type DecisionKind = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT' | 'RESOLVE_LOCALLY';
 
 const PageMessage: React.FC<{ title: string; detail?: string | null; onRetry?: () => void }> = ({ title, detail, onRetry }) => {
   const navigate = useNavigate();
+  const backPath = reviewBackPath(useLocation().state);
   return (
     <div role="alert" className="ui-card p-12 text-center space-y-4 max-w-lg mx-auto">
       <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto" />
       <h3 className="text-base font-bold text-zinc-800">{title}</h3>
       {detail && <p className="text-xs text-zinc-500 leading-relaxed break-words select-text">{detail}</p>}
       <div className="flex justify-center gap-3">
-        <button onClick={() => navigate('/queue')} className="ui-button-secondary px-5 py-2.5 text-xs font-bold">
-          Back to Queue
+        <button onClick={() => navigate(backPath)} className="ui-button-secondary px-5 py-2.5 text-xs font-bold">
+          Go Back
         </button>
         {onRetry && (
           <button onClick={onRetry} className="ui-button-primary px-5 py-2.5 text-xs font-bold">
@@ -58,6 +59,7 @@ export const ReviewPage: React.FC = () => {
 
 const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
   const navigate = useNavigate();
+  const backPath = reviewBackPath(useLocation().state);
 
   const {
     history,
@@ -266,7 +268,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
       <div className="flex justify-between items-center border-b border-appBorder pb-4">
         <div className="flex items-center gap-3">
           <button 
-            onClick={() => navigate('/queue')}
+            onClick={() => navigate(backPath)}
             className="p-1.5 hover:text-slate-800 text-slate-500 rounded hover:bg-slate-100 transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />

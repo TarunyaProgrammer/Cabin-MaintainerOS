@@ -1,4 +1,14 @@
-import { PublicSettings, SettingsUpdate, Repository, ReviewSession, ReviewResult } from '@cabin/shared';
+import {
+  ActionResult,
+  InboxSnapshot,
+  MergeMethod,
+  PinnedPullRef,
+  PublicSettings,
+  SettingsUpdate,
+  Repository,
+  ReviewSession,
+  ReviewResult,
+} from '@cabin/shared';
 
 export interface ElectronAPI {
   getSettings: () => Promise<PublicSettings>;
@@ -45,6 +55,15 @@ export interface ElectronAPI {
   askAntigravity: (owner: string, repo: string, prNumber: number, question: string, context: string) => Promise<string>;
   onAntigravityChatResponse: (callback: (data: string) => void) => () => void;
   resolveReviewLocally: (owner: string, repo: string, prNumber: number, commentText: string) => Promise<void>;
+  /** Cached, no network. */
+  getInbox(): Promise<InboxSnapshot>;
+  refreshInbox(force?: boolean): Promise<InboxSnapshot>;
+  // These resolve with ok === false when the action is refused, and reject on unexpected failures.
+  approveWorkflowRuns(ref: PinnedPullRef): Promise<ActionResult>;
+  mergePullRequest(ref: PinnedPullRef, method: MergeMethod, allowWithoutChecks: boolean): Promise<ActionResult>;
+  mergeBotPullRequests(refs: PinnedPullRef[], method: MergeMethod): Promise<ActionResult[]>;
+  rerunFailedChecks(ref: PinnedPullRef): Promise<ActionResult>;
+  onInboxUpdated(cb: (s: InboxSnapshot) => void): () => void;
 }
 
 declare global {
