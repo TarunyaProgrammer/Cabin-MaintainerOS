@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   ActionResult,
   AssignClaim,
+  AutomationProposal,
+  AutomationRule,
   ContributorPolicy,
   ContributorSnapshot,
   InboxSnapshot,
@@ -13,7 +15,9 @@ import type {
   Repository,
   ReviewResult,
   ReviewSession,
+  SavedReply,
   SettingsUpdate,
+  WeeklyReport,
 } from '@cabin/shared';
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -150,5 +154,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const listener = (_event: any, snapshot: ContributorSnapshot) => callback(snapshot);
     ipcRenderer.on('contributors:updated', listener);
     return () => ipcRenderer.removeListener('contributors:updated', listener);
+  },
+
+  // Automation: only approveProposal changes anything on GitHub
+  getAutomation: (): Promise<{ rules: AutomationRule[]; replies: SavedReply[]; proposals: AutomationProposal[] }> =>
+    ipcRenderer.invoke('automation:get'),
+  saveAutomationRules: (rules: AutomationRule[]): Promise<void> => ipcRenderer.invoke('automation:save-rules', rules),
+  saveSavedReplies: (replies: SavedReply[]): Promise<void> => ipcRenderer.invoke('automation:save-replies', replies),
+  evaluateAutomation: (): Promise<{ proposals: AutomationProposal[]; capped: boolean }> =>
+    ipcRenderer.invoke('automation:evaluate'),
+  approveProposal: (id: string, editedBody?: string): Promise<AutomationProposal> =>
+    ipcRenderer.invoke('automation:approve', id, editedBody),
+  dismissProposal: (id: string): Promise<AutomationProposal> => ipcRenderer.invoke('automation:dismiss', id),
+  createWeeklyReport: (input: { from: string; to: string; repositories: string[] }): Promise<WeeklyReport> =>
+    ipcRenderer.invoke('automation:report', input),
+  onAutomationUpdated: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('automation:updated', listener);
+    return () => ipcRenderer.removeListener('automation:updated', listener);
   },
 });

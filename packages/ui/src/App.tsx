@@ -10,6 +10,7 @@ import { History } from './components/History';
 import { Settings } from './components/Settings';
 import { ReviewPage } from './components/ReviewPage';
 import { Contributors } from './components/contributors/Contributors';
+import { AutomationPage } from './components/automation/AutomationPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -33,6 +34,7 @@ export const App: React.FC = () => {
             <Route path="/contributors" element={<Contributors />} />
             <Route path="/repos" element={<Repositories />} />
             <Route path="/history" element={<History />} />
+            <Route path="/automation" element={<AutomationPage />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/review/:owner/:repo/:prNumber" element={<ReviewPage />} />
           </Route>

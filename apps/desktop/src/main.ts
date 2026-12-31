@@ -11,6 +11,7 @@ import { registerIpcHandlers } from './ipc';
 import { IpcContext } from './ipc/context';
 import { SecureStorage, SettingsService } from './settings-service';
 import { SyncService } from './sync-service';
+import { AutomationService } from './automation/automation-service';
 import { createWindow, hardenWebContents, isTrustedSender } from './window';
 
 const INITIAL_SYNC_DELAY_MS = 3000;
@@ -84,14 +85,34 @@ async function createContext(): Promise<IpcContext> {
   const inbox = new InboxService({
     db,
     getClient: async () => (await findGitHub())?.client ?? null,
-    onUpdated: (snapshot) => send('inbox:updated', snapshot),
+    onUpdated: (snapshot) => {
+      send('inbox:updated', snapshot);
+      void automation.evaluateInBackground();
+    },
   });
 
   const contributors = new ContributorService({
     db,
     getGitHub: findGitHub,
     getInbox: () => inbox.refresh(),
-    onUpdated: (snapshot) => send('contributors:updated', snapshot),
+    onUpdated: (snapshot) => {
+      send('contributors:updated', snapshot);
+      void automation.evaluateInBackground();
+    },
+  });
+
+  const getGitHub = async () => {
+    const service = await findGitHub();
+    if (!service) throw new Error('No GitHub token is saved. Add one in Settings.');
+    return service;
+  };
+
+  const automation = new AutomationService({
+    db,
+    getClient: async () => (await getGitHub()).client,
+    getInbox: () => inbox.get(),
+    getContributors: () => contributors.getSnapshot(),
+    onUpdated: () => send('automation:updated', null),
   });
 
   return {
@@ -100,12 +121,9 @@ async function createContext(): Promise<IpcContext> {
     sync,
     inbox,
     contributors,
+    automation,
     reposDir,
-    getGitHub: async () => {
-      const service = await findGitHub();
-      if (!service) throw new Error('No GitHub token is saved. Add one in Settings.');
-      return service;
-    },
+    getGitHub,
     send,
     isTrustedSender: (event) => isTrustedSender(event, mainWindow),
   };

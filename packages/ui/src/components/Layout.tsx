@@ -9,11 +9,13 @@ import {
   Settings as SettingsIcon,
   AlertCircle,
   X,
-  Users
+  Users,
+  Zap
 } from 'lucide-react';
 import { useCabinStore } from '../store';
 import { useInboxStore } from '../inbox-store';
 import { countNeedsMaintainer } from '../lib/inbox';
+import { AutomationCount } from './automation/AutomationCount';
 
 export const Layout: React.FC = () => {
   const { settings, error, dismissError } = useCabinStore();
@@ -45,6 +47,7 @@ export const Layout: React.FC = () => {
     { name: 'Contributors', to: '/contributors', icon: Users },
     { name: 'Repositories', to: '/repos', icon: Database },
     { name: 'History', to: '/history', icon: HistoryIcon },
+    { name: 'Automation', to: '/automation', icon: Zap },
     { name: 'Settings', to: '/settings', icon: SettingsIcon },
   ];
 
@@ -80,6 +83,9 @@ export const Layout: React.FC = () => {
                     <span className="sr-only"> need you</span>
                   </span>
                 )}
+                <item.icon className="h-4.5 w-4.5" />
+                <span>{item.name}</span>
+                {item.to === '/automation' && <AutomationCount />}
               </NavLink>
             ))}
           </nav>

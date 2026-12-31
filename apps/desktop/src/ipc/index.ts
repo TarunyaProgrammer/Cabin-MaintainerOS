@@ -5,6 +5,7 @@ import { registerGitHubHandlers } from './github';
 import { registerInboxHandlers } from './inbox';
 import { registerUtilHandlers } from './util';
 import { registerContributorHandlers } from './contributors';
+import { registerAutomationHandlers } from './automation';
 
 const registrations: ((ctx: IpcContext) => void)[] = [
   registerSettingsHandlers,
@@ -13,6 +14,7 @@ const registrations: ((ctx: IpcContext) => void)[] = [
   registerInboxHandlers,
   registerUtilHandlers,
   registerContributorHandlers,
+  registerAutomationHandlers,
 ];
 
 export function registerIpcHandlers(ctx: IpcContext): void {

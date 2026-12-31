@@ -6,6 +6,7 @@ import { ContributorService } from '../contributor-service';
 import { InboxService } from '../inbox-service';
 import { SettingsService } from '../settings-service';
 import { SyncService } from '../sync-service';
+import { AutomationService } from '../automation/automation-service';
 
 export interface IpcContext {
   db: CabinDatabase;
@@ -13,6 +14,7 @@ export interface IpcContext {
   sync: SyncService;
   inbox: InboxService;
   contributors: ContributorService;
+  automation: AutomationService;
   reposDir: string;
   /** Returns one shared client per token. Throws when no token is saved. */
   getGitHub(): Promise<GitHubService>;

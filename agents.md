@@ -9,7 +9,8 @@
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
     "ipc": "src/ipc/{settings,reviews,github,inbox,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
-    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/review-history.ts, src/window.ts, src/validators.ts"
+    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/review-history.ts, src/window.ts, src/validators.ts",
+    "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
   },
   "packages/ui": {
     "type": "React Frontend",
@@ -105,6 +106,14 @@ Output: Unified JSON metadata payload.
 * A submitted review stores the AI result that the UI passes in, or `null` when no AI review ran. Never invent one.
 * Resolving locally stores the decision `resolved_locally` with a `null` result and does not contact GitHub.
 
+### Automation
+* `AutomationService.evaluate()` turns enabled rules and the last `inbox` / `contributors` snapshots into proposals. It never contacts GitHub.
+* Only `approve(id)` writes to GitHub. `executeProposal` re-reads the item first and refuses when it changed. Never add a path that sends without a decision, or an auto-approve option.
+* A proposal is saved as `sending` before the call. One found in that state after a restart becomes `failed`.
+* Proposal ids hash rule, target, effect and activity, so decided situations are not raised again. Pruned ids are kept.
+* Documents: `automation-rules`, `automation-replies`, `automation-proposals`.
+* `packages/ui/src/lib/automation.ts` mirrors the template and trigger tables of `apps/desktop/src/automation`; a test compares them.
+
 ## SECURITY RULES
 * The GitHub token is encrypted with Electron `safeStorage`; only ciphertext is stored (`settings.githubTokenEncrypted`). A plaintext `githubToken` row from an older version is migrated at startup. The renderer only sees `hasGithubToken`.
 * Every IPC handler is registered with `handle()`, which checks the sender and validates all arguments with zod.
@@ -135,6 +144,10 @@ Output: Unified JSON metadata payload.
 * `mergeBotPullRequests(refs, method)` -> `inbox:merge-bots` -> `Promise<ActionResult[]>`
 * `rerunFailedChecks(ref)` -> `inbox:rerun` -> `Promise<ActionResult>`
 * `onInboxUpdated(callback)` -> Listens to `inbox:updated`.
+* `getAutomation()` / `saveAutomationRules(rules)` / `saveSavedReplies(replies)` / `evaluateAutomation()` -> `automation:get` / `save-rules` / `save-replies` / `evaluate`
+* `approveProposal(id, editedBody?)` / `dismissProposal(id)` -> `automation:approve` / `automation:dismiss` -> `Promise<AutomationProposal>` (`status: 'failed'` carries `error`)
+* `createWeeklyReport({ from, to, repositories })` -> `automation:report` -> `Promise<WeeklyReport>` (dates are `YYYY-MM-DD`, inclusive, local time)
+* `onAutomationUpdated(callback)` -> Listens to `automation:updated`.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update`.
 * `onReviewLog(callback)` -> Listens to `review:log-update`.
 * `onPendingReviewsUpdated(callback)` -> Listens to `github:pending-updated`.

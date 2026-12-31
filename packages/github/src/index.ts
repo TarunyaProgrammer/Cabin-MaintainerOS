@@ -9,6 +9,8 @@ export * from './inbox-actions';
 export * from './contributors';
 export * from './claim-actions';
 
+export * from './weekly-report';
+
 const PAGE_SIZE = 100;
 const SEARCH_PAGE_SIZE = 25; // Larger pages of these nested nodes risk GitHub query timeouts
 const STALE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;

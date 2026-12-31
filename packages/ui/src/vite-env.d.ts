@@ -1,6 +1,8 @@
 import {
   ActionResult,
   AssignClaim,
+  AutomationProposal,
+  AutomationRule,
   ContributorPolicy,
   ContributorSnapshot,
   InboxSnapshot,
@@ -11,7 +13,9 @@ import {
   Repository,
   ReviewResult,
   ReviewSession,
+  SavedReply,
   SettingsUpdate,
+  WeeklyReport,
 } from '@cabin/shared';
 
 export interface ElectronAPI {
@@ -75,6 +79,14 @@ export interface ElectronAPI {
   assignClaim: (input: AssignClaim) => Promise<ActionResult>;
   unassignClaim: (ref: ItemRef, login: string) => Promise<ActionResult>;
   onContributorsUpdated: (callback: (snapshot: ContributorSnapshot) => void) => () => void;
+  getAutomation: () => Promise<{ rules: AutomationRule[]; replies: SavedReply[]; proposals: AutomationProposal[] }>;
+  saveAutomationRules: (rules: AutomationRule[]) => Promise<void>;
+  saveSavedReplies: (replies: SavedReply[]) => Promise<void>;
+  evaluateAutomation: () => Promise<{ proposals: AutomationProposal[]; capped: boolean }>;
+  approveProposal: (id: string, editedBody?: string) => Promise<AutomationProposal>;
+  dismissProposal: (id: string) => Promise<AutomationProposal>;
+  createWeeklyReport: (input: { from: string; to: string; repositories: string[] }) => Promise<WeeklyReport>;
+  onAutomationUpdated: (callback: () => void) => () => void;
 }
 
 declare global {
