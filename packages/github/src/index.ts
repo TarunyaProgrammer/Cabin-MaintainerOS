@@ -236,6 +236,11 @@ export class GitHubService {
     }
   }
 
+  /** For the feature modules in this package, which take a client instead of extending this class. */
+  get client(): Octokit {
+    return this.getOctokit();
+  }
+
   private getOctokit(): Octokit {
     if (!this.octokit) {
       throw new Error('Octokit not initialized. Token is missing.');

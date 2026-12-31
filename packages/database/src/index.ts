@@ -52,6 +52,13 @@ export class CabinDatabase {
         value TEXT NOT NULL
       );
 
+      -- Last good result of a GitHub sync, or a small settings document, as JSON
+      CREATE TABLE IF NOT EXISTS documents (
+        key TEXT PRIMARY KEY,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS repositories (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -204,6 +211,28 @@ export class CabinDatabase {
       await db.run('DELETE FROM settings WHERE key = ?', LEGACY_TOKEN_KEY);
       await db.exec('VACUUM');
     });
+  }
+
+  /** Null when nothing is stored, or when the stored JSON is unreadable. */
+  async getDocument<T>(key: string): Promise<T | null> {
+    const row = await this.exclusive((db) => db.get<{ json: string }>('SELECT json FROM documents WHERE key = ?', key));
+    if (!row) return null;
+    try {
+      return JSON.parse(row.json) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  async saveDocument(key: string, value: unknown): Promise<void> {
+    await this.exclusive((db) =>
+      db.run(
+        'INSERT OR REPLACE INTO documents (key, json, updated_at) VALUES (?, ?, ?)',
+        key,
+        JSON.stringify(value),
+        new Date().toISOString()
+      )
+    );
   }
 
   async getRepositories(): Promise<Repository[]> {
