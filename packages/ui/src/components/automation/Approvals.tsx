@@ -31,7 +31,7 @@ export const Approvals: React.FC<{ onOpenRules: () => void }> = ({ onOpenRules }
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 ref={heading} tabIndex={-1} className="text-sm font-semibold text-slate-900 outline-none">
+        <h2 ref={heading} tabIndex={-1} className="ui-section-title outline-none">
           {waiting.length === 0 ? 'Nothing to approve' : `${waiting.length} waiting for you`}
         </h2>
         <button
@@ -41,7 +41,7 @@ export const Approvals: React.FC<{ onOpenRules: () => void }> = ({ onOpenRules }
           className={`${smallSecondary} flex items-center gap-1.5`}
         >
           <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} aria-hidden />
-          {checking ? 'Checking…' : 'Check rules now'}
+          {checking ? 'Checking…' : 'Check now'}
         </button>
       </div>
       <p role="status" className={message ? 'text-xs text-slate-600' : 'sr-only'}>
@@ -71,7 +71,7 @@ export const Approvals: React.FC<{ onOpenRules: () => void }> = ({ onOpenRules }
           ))}
         </ul>
       ) : (
-        <div className="rounded-xl border border-slate-200 bg-white px-6 py-10 text-center">
+        <div className="ui-panel px-6 py-10 text-center">
           <CheckCircle className="mx-auto h-8 w-8 text-slate-400" aria-hidden />
           <p className="mx-auto mt-3 max-w-md text-xs leading-relaxed text-slate-600">
             {anyEnabled
@@ -87,9 +87,9 @@ export const Approvals: React.FC<{ onOpenRules: () => void }> = ({ onOpenRules }
       )}
 
       {decided.length > 0 && (
-        <section className="space-y-2 pt-2">
-          <h2 className="text-xs font-semibold text-slate-700">Recent decisions</h2>
-          <ul className="space-y-1.5">
+        <details className="pt-2">
+          <summary className="ui-focus w-fit cursor-pointer rounded text-zinc-700">Recent decisions ({decided.length})</summary>
+          <ul className="mt-2 space-y-1.5">
             {decided.map((p) => (
               <li key={p.id} className="flex items-baseline gap-2 text-xs text-slate-600">
                 <span className={`w-16 shrink-0 font-semibold ${p.status === 'done' ? 'text-brandGreen' : 'text-slate-500'}`}>
@@ -106,7 +106,7 @@ export const Approvals: React.FC<{ onOpenRules: () => void }> = ({ onOpenRules }
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
     </div>
   );

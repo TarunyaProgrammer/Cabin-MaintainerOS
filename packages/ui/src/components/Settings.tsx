@@ -9,8 +9,12 @@ import { NotificationSettings } from './NotificationSettings';
 
 const labelClass = 'block text-zinc-900';
 
+const TOPICS = { github: 'GitHub', ai: 'AI review', notifications: 'Notifications' } as const;
+type Topic = keyof typeof TOPICS;
+
 export const Settings: React.FC = () => {
   const { settings, loadSettings, saveSettings } = useCabinStore();
+  const [topic, setTopic] = useState<Topic>('github');
   const [githubToken, setGithubToken] = useState('');
   const [workspacePath, setWorkspacePath] = useState('');
   const [aiTool, setAiTool] = useState(settings.aiTool);
@@ -79,9 +83,20 @@ export const Settings: React.FC = () => {
   };
 
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-      <form onSubmit={handleSave} className="ui-panel space-y-6 p-7">
-        <h2 className="ui-section-title">Connection and folders</h2>
+    <div className="max-w-2xl space-y-5">
+      <div role="group" aria-label="Settings topic" className="ui-segmented">
+        {(Object.keys(TOPICS) as Topic[]).map((name) => (
+          <button key={name} type="button" aria-pressed={name === topic} onClick={() => setTopic(name)}>
+            {TOPICS[name]}
+          </button>
+        ))}
+      </div>
+      {topic === 'notifications' ? (
+        <NotificationSettings />
+      ) : (
+      <form onSubmit={handleSave} className="ui-panel space-y-7 p-7">
+        {topic === 'github' ? (
+        <>
         {/* GitHub PAT */}
         <div className="space-y-2">
           {showTokenInput ? (
@@ -158,8 +173,8 @@ export const Settings: React.FC = () => {
           )}
 
           <p id="github-token-help" className="text-xs text-zinc-600">
-            A classic token needs the <code>repo</code> scope. Add <code>workflow</code> only if you want to merge pull
-            requests that change workflow files.
+            Use a classic token with the <code>repo</code> scope. Add <code>workflow</code> only to merge changes to
+            workflow files.
           </p>
         </div>
 
@@ -176,11 +191,14 @@ export const Settings: React.FC = () => {
             className="ui-input w-full"
           />
           <p id="workspace-path-help" className="text-xs text-zinc-600">
-            Local folder where git worktrees and cache files will be stored. Defaults to <code>~/Cabin</code>.
+            Where Cabin keeps local copies of repositories.
           </p>
         </div>
 
+        </>
+        ) : (
         <AiSettings tool={aiTool} onToolChange={setAiTool} paths={aiToolPaths} onPathsChange={setAiToolPaths} />
+        )}
 
         {/* Save and feedback button */}
         <div className="flex items-center gap-3 border-t border-zinc-300 pt-5 select-none">
@@ -206,7 +224,7 @@ export const Settings: React.FC = () => {
           )}
         </div>
       </form>
-      <NotificationSettings />
+      )}
     </div>
   );
 };

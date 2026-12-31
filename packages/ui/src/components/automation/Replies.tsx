@@ -126,9 +126,7 @@ export const Replies: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="max-w-xl text-xs leading-relaxed text-slate-600">
-          Texts that your rules use for comments. You can still edit each comment before you send it.
-        </p>
+        <p className="text-zinc-700">Texts your rules can use. You can edit each one before sending.</p>
         <button
           type="button"
           disabled={!!editing}
@@ -140,7 +138,7 @@ export const Replies: React.FC = () => {
         </button>
       </div>
 
-      {isNew && <div className="rounded-xl border border-slate-200 bg-white px-4 py-4">{form}</div>}
+      {isNew && <div className="ui-panel px-5 py-4">{form}</div>}
       {replies.length === 0 && !isNew && <p className="text-xs text-slate-600">There are no saved replies yet.</p>}
 
       {replies.length > 0 && (
@@ -155,32 +153,29 @@ export const Replies: React.FC = () => {
             }
             const uses = rules.filter(({ action }) => action.type === 'comment' && action.replyId === reply.id).length;
             return (
-              <li key={reply.id} className="space-y-2 px-4 py-3">
+              <li key={reply.id} className="ui-row space-y-2 px-5 py-3.5">
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-[13px] font-semibold text-slate-900 break-words">{reply.title}</p>
-                    <p className="line-clamp-2 text-xs leading-relaxed text-slate-600 break-words">{reply.body}</p>
-                    <p className="text-xs text-slate-500">
-                      {uses === 0 ? 'Not used by a rule' : `Used by ${uses} ${uses === 1 ? 'rule' : 'rules'}`}
-                    </p>
+                    <p className="text-sm text-zinc-900 break-words">{reply.title}</p>
+                    <p className="line-clamp-1 text-xs leading-relaxed text-slate-600 break-words">{reply.body}</p>
                   </div>
-                  <div className="flex shrink-0 gap-1">
+                  <div className="ui-reveal flex shrink-0 gap-2">
                     <button
                       type="button"
                       disabled={!!editing}
                       onClick={() => setEditing(reply)}
                       aria-label={`Edit ${reply.title}`}
-                      className="rounded-md px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                      className="ui-text-button"
                     >
                       Edit
                     </button>
                     <button
                       type="button"
                       disabled={!!editing || uses > 0}
-                      title={uses > 0 ? 'A rule uses this reply' : undefined}
+                      title={uses > 0 ? `Used by ${uses} ${uses === 1 ? 'rule' : 'rules'}` : undefined}
                       onClick={() => setDeleting(reply.id)}
                       aria-label={`Delete ${reply.title}`}
-                      className="rounded-md px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                      className="ui-text-button"
                     >
                       Delete
                     </button>

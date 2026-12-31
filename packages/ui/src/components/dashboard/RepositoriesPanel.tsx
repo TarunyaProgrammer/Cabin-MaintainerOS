@@ -13,10 +13,6 @@ import { Popover } from '../ui/Popover';
 
 const FILTERS: Record<RepoFilter, string> = { all: 'All repositories', starred: 'Starred', needs_me: 'Needs me' };
 
-/** Drag handle and menu stay out of the way until the row is pointed at, focused or its menu is open. */
-const REVEAL =
-  'flex shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100';
-
 const EMPTY_TEXT: Record<RepoFilter, string> = {
   all: 'You own no repositories that are visible here.',
   starred: 'Star a repository to keep it at the top and find it here.',
@@ -86,7 +82,7 @@ export const RepositoriesPanel: React.FC<RepositoriesPanelProps> = ({ repositori
             repositories={shown}
             label={FILTERS[filter]}
             className="space-y-0.5"
-            rowClassName="group/row flex h-11 items-center gap-1 rounded-full pl-0.5 pr-1.5 transition-colors hover:bg-surface"
+            rowClassName="ui-row flex h-11 items-center gap-1 rounded-full pl-0.5 pr-1.5 transition-colors hover:bg-surface"
             renderRow={(repo, handle, move) => {
               const id = repoId(repo);
               const needs = needsYouByRepo.get(id.toLowerCase()) ?? 0;
@@ -114,7 +110,7 @@ export const RepositoriesPanel: React.FC<RepositoriesPanelProps> = ({ repositori
                       <span className="sr-only"> need you, open the inbox for {id}</span>
                     </Link>
                   )}
-                  <span className={`${REVEAL} ml-auto`}>
+                  <span className="ui-reveal ml-auto flex shrink-0">
                     {handle}
                     <RepoMenu repo={repo} onMove={move} />
                   </span>

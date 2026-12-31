@@ -3,7 +3,7 @@ import { AlertCircle } from 'lucide-react';
 
 export const smallPrimary = 'ui-button-primary !px-3 !py-1.5 disabled:opacity-50';
 export const smallSecondary = 'ui-button-secondary !px-3 !py-1.5 disabled:opacity-50';
-export const listClass = 'divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white';
+export const listClass = 'ui-panel divide-y divide-zinc-200 overflow-hidden';
 
 export const ErrorText: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <p role="alert" className="flex items-start gap-1.5 text-xs text-red-700 select-text">

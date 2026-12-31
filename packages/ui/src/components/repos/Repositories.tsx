@@ -18,7 +18,7 @@ type Show = RepoFilter | 'hidden';
 
 const SHOW_NAMES: Record<Show, string> = { all: 'All', starred: 'Starred', needs_me: 'Needs me', hidden: 'Hidden' };
 
-const COLUMNS = 'grid grid-cols-[52px_minmax(0,1fr)_72px_64px_64px_64px_104px_32px] items-center gap-x-3 px-3';
+const COLUMNS = 'grid grid-cols-[28px_minmax(0,1fr)_76px_72px_64px_104px_56px] items-center gap-x-3 px-3';
 
 const EMPTY_TEXT: Record<Show, string> = {
   all: 'You own no repositories yet, or your token cannot see them.',
@@ -48,8 +48,8 @@ const SortHeader: React.FC<{ name: string; sort: SortKey; current: SortKey; onSo
 );
 
 const Count: React.FC<{ value: number; name: string }> = ({ value, name }) => (
-  <span className={`text-right tabular-nums ${value === 0 ? 'text-zinc-500' : 'text-zinc-900'}`}>
-    {value.toLocaleString()}
+  <span className="text-right tabular-nums text-zinc-900">
+    {value === 0 ? <span className="sr-only">0</span> : value.toLocaleString()}
     <span className="sr-only"> {name}</span>
   </span>
 );
@@ -118,20 +118,19 @@ export const Repositories: React.FC = () => {
     const clone = clones.find((other) => sameId(`${other.owner}/${other.name}`, id));
     return (
       <>
-        <span className="flex items-center justify-end">
-          {handle}
-          <StarButton id={id} />
-        </span>
-        <span className="min-w-0">
-          <span className="flex items-center gap-1.5">
-            <button type="button" onClick={() => openOnGitHub(id)} title={`Open ${id} on GitHub`} className="ui-focus truncate rounded text-zinc-900 underline-offset-4 hover:underline">
+        <StarButton id={id} />
+        <span className="flex min-w-0 items-baseline gap-3">
+          <span className="flex min-w-0 shrink-0 items-center gap-1.5">
+            <button type="button" onClick={() => openOnGitHub(id)} title={`Open ${id} on GitHub, ${repo.stars} ${repo.stars === 1 ? 'star' : 'stars'}`} className="ui-focus max-w-[18rem] truncate rounded text-zinc-900 underline-offset-4 hover:underline">
               {repo.repo}
             </button>
             {repo.isPrivate && <Lock className="h-3 w-3 shrink-0 text-zinc-600" strokeWidth={1.5} aria-label="Private" />}
             {repo.isFork && <span className="shrink-0 text-xs text-zinc-600">Fork</span>}
             {clone && <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-600" strokeWidth={1.4} aria-label="Cloned on this computer" />}
           </span>
-          <span className="block truncate text-xs text-zinc-600">{[repo.language, repo.description].filter(Boolean).join(', ') || 'No description'}</span>
+          <span className="min-w-0 truncate text-xs text-zinc-600" title={repo.description}>
+            {repo.description || repo.language}
+          </span>
         </span>
         <span className="text-right">
           {needs > 0 ? (
@@ -153,11 +152,13 @@ export const Repositories: React.FC = () => {
         </span>
         <Count value={repo.openPullRequests} name="open pull requests" />
         <Count value={repo.openIssues} name="open issues" />
-        <Count value={repo.stars} name="stars" />
         <time dateTime={repo.pushedAt} title={`Last push ${new Date(repo.pushedAt).toLocaleString()}`} className="text-right text-xs text-zinc-700">
           {relativeAge(repo.pushedAt, now)}
         </time>
-        <RepoMenu repo={repo} clone={clone} onMove={sort === 'manual' ? move : undefined} />
+        <span className="ui-reveal flex justify-end">
+          {handle}
+          <RepoMenu repo={repo} clone={clone} onMove={sort === 'manual' ? move : undefined} />
+        </span>
       </>
     );
   };
@@ -199,7 +200,6 @@ export const Repositories: React.FC = () => {
           <SortHeader name="Needs you" sort="needs" current={sort} onSort={setSort} end />
           <SortHeader name="Open PRs" sort="pulls" current={sort} onSort={setSort} end />
           <SortHeader name="Issues" sort="issues" current={sort} onSort={setSort} end />
-          <SortHeader name="Stars" sort="stars" current={sort} onSort={setSort} end />
           <SortHeader name="Last push" sort="pushed" current={sort} onSort={setSort} end />
           <span />
         </div>
@@ -209,13 +209,13 @@ export const Repositories: React.FC = () => {
           <RepoReorderList
             repositories={shown}
             label="Repositories"
-            rowClassName={`${COLUMNS} min-h-[52px] rounded-2xl py-1.5 hover:bg-surface`}
+            rowClassName={`${COLUMNS} ui-row min-h-[44px] rounded-2xl hover:bg-surface`}
             renderRow={row}
           />
         ) : (
           <ul>
             {shown.map((repo) => (
-              <li key={repoId(repo)} className={`${COLUMNS} min-h-[52px] rounded-2xl py-1.5 hover:bg-surface`}>
+              <li key={repoId(repo)} className={`${COLUMNS} ui-row min-h-[44px] rounded-2xl hover:bg-surface`}>
                 {row(repo, null, () => {})}
               </li>
             ))}
@@ -229,7 +229,7 @@ export const Repositories: React.FC = () => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <div role="group" aria-label="Show" className="ui-segmented">
-          {(Object.keys(SHOW_NAMES) as Show[]).map((option) => (
+          {(Object.keys(SHOW_NAMES) as Show[]).filter((option) => option !== 'hidden' || hidden.length > 0 || show === 'hidden').map((option) => (
             <button
               key={option}
               type="button"
@@ -248,13 +248,15 @@ export const Repositories: React.FC = () => {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Filter repositories"
-            placeholder="Filter by name, description or language"
+            placeholder="Find a repository"
             className="ui-input w-full !rounded-full !py-2 !pl-10"
           />
         </div>
-        <p className="ml-auto text-xs text-zinc-700">
-          {sort === 'manual' ? 'Your order. Drag a row to move it.' : 'Sorted. Select the heading again for your own order.'}
-        </p>
+        {sort !== 'manual' && (
+          <button type="button" onClick={() => setSort('manual')} className="ui-text-button ml-auto">
+            Back to my order
+          </button>
+        )}
       </div>
       {list()}
       {otherClones.length > 0 && <OtherClones clones={otherClones} />}

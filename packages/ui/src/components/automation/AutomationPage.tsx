@@ -46,7 +46,6 @@ export const AutomationPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <p className="text-zinc-600">Rules suggest the routine work. You approve every comment and change.</p>
 
       <div
         ref={tabList}

@@ -76,10 +76,7 @@ export const Rules: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
-        <p className="max-w-xl text-xs leading-relaxed text-slate-600">
-          A rule only suggests. Each comment or change waits under Approvals until you send or dismiss it. Rules never
-          apply to bots or to you.
-        </p>
+        <p className="text-zinc-700">Rules only suggest. Nothing is sent until you approve it.</p>
         <button
           type="button"
           onClick={add}
@@ -91,7 +88,7 @@ export const Rules: React.FC = () => {
         </button>
       </div>
 
-      {isNew && <div className="rounded-xl border border-slate-200 bg-white px-4 py-4">{form}</div>}
+      {isNew && <div className="ui-panel px-5 py-4">{form}</div>}
       {rules.length === 0 && !isNew && <p className="text-xs text-slate-600">There are no rules yet.</p>}
 
       {rules.length > 0 && (
@@ -107,8 +104,8 @@ export const Rules: React.FC = () => {
               );
             }
             return (
-              <li key={rule.id} className="space-y-2 px-4 py-3">
-                <div className="flex items-start gap-3">
+              <li key={rule.id} className="ui-row space-y-2 px-5 py-3.5">
+                <div className="flex items-start gap-4">
                   <Switch
                     checked={rule.enabled}
                     disabled={busy}
@@ -121,19 +118,17 @@ export const Rules: React.FC = () => {
                     }
                   />
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-[13px] font-semibold text-slate-900 break-words">{rule.name}</p>
+                    <p className="text-sm text-zinc-900 break-words">{rule.name}</p>
                     <p className="text-xs leading-relaxed text-slate-600 break-words">{describeRule(rule, replies)}</p>
-                    <p className={`text-xs ${count > 0 ? 'font-semibold text-brandGreen' : 'text-slate-500'}`}>
-                      {rule.enabled ? `${count} waiting for approval` : 'Off'}
-                    </p>
+                    {count > 0 && <p className="text-zinc-900">{count} waiting for approval</p>}
                   </div>
-                  <div className="flex shrink-0 gap-1">
+                  <div className="ui-reveal flex shrink-0 gap-2">
                     <button
                       type="button"
                       disabled={busy || !!editing}
                       onClick={() => setEditing(rule)}
                       aria-label={`Edit ${rule.name}`}
-                      className="rounded-md px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                      className="ui-text-button"
                     >
                       Edit
                     </button>
@@ -142,7 +137,7 @@ export const Rules: React.FC = () => {
                       disabled={busy || !!editing}
                       onClick={() => setDeleting(rule.id)}
                       aria-label={`Delete ${rule.name}`}
-                      className="rounded-md px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                      className="ui-text-button"
                     >
                       Delete
                     </button>

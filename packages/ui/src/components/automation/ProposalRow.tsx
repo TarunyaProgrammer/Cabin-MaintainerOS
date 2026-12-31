@@ -38,26 +38,24 @@ export const ProposalRow: React.FC<Props> = ({ proposal, onDecided }) => {
   };
 
   return (
-    <li className="space-y-2.5 px-4 py-3.5" aria-busy={!!busy}>
+    <li className="space-y-3 px-5 py-4" aria-busy={!!busy}>
       <div className="min-w-0 space-y-0.5">
         <button
           type="button"
           onClick={() => window.electronAPI.openExternal(proposal.targetUrl).catch(console.error)}
           title={`Open ${name} on GitHub`}
-          className="flex max-w-full items-baseline gap-1.5 rounded text-left text-[13px] font-semibold text-slate-900 hover:text-brandGreen hover:underline"
+          className="flex max-w-full items-baseline gap-1.5 rounded text-left text-sm text-zinc-900 underline-offset-4 hover:underline"
         >
           <span className="min-w-0 break-words">{proposal.targetTitle}</span>
           <ArrowUpRight className="h-3.5 w-3.5 shrink-0 self-center" aria-hidden />
         </button>
-        <p className="text-xs text-slate-500 break-words">
-          {name} · Rule: {proposal.ruleName}
+        <p className="break-words text-zinc-600" title={`Rule: ${proposal.ruleName}`}>
+          {target.repo} #{target.number}. {proposal.reason}
         </p>
       </div>
 
-      <p className="text-xs text-slate-700 break-words">{proposal.reason}</p>
-
       {effect.type !== 'comment' ? (
-        <p className="border-l-2 border-brandGreen pl-3 text-xs text-slate-700">
+        <p className="rounded-2xl bg-zinc-900/[0.05] px-4 py-3 text-zinc-800">
           <EffectText effect={effect} />
         </p>
       ) : editing ? (
@@ -72,13 +70,13 @@ export const ProposalRow: React.FC<Props> = ({ proposal, onDecided }) => {
             onChange={(e) => setDraft(id, e.target.value)}
             className="ui-input block w-full resize-y leading-relaxed"
           />
-          <div className="border-l-2 border-slate-200 pl-3 [&_code]:!text-xs">
+          <div className="rounded-2xl bg-zinc-900/[0.05] px-4 py-3 [&_code]:!text-xs">
             <p className="mb-1 text-xs font-semibold text-slate-500">Preview</p>
             <Markdown>{body}</Markdown>
           </div>
         </div>
       ) : (
-        <p className="whitespace-pre-wrap break-words border-l-2 border-brandGreen pl-3 text-xs leading-relaxed text-slate-800 select-text">
+        <p className="whitespace-pre-wrap break-words rounded-2xl bg-zinc-900/[0.05] px-4 py-3 leading-relaxed text-zinc-900 select-text">
           {body}
         </p>
       )}
@@ -114,7 +112,7 @@ export const ProposalRow: React.FC<Props> = ({ proposal, onDecided }) => {
               disabled={!!busy}
               onClick={() => setEditing(true)}
               aria-label={`Edit comment, ${name}`}
-              className={smallSecondary}
+              className="ui-text-button ml-1"
             >
               Edit
             </button>
@@ -124,7 +122,7 @@ export const ProposalRow: React.FC<Props> = ({ proposal, onDecided }) => {
           disabled={!!busy}
           onClick={() => decide(dismiss(id))}
           aria-label={`Dismiss, ${name}`}
-          className={smallSecondary}
+          className="ui-text-button ml-1"
         >
           {busy === 'dismissing' ? 'Dismissing…' : 'Dismiss'}
         </button>

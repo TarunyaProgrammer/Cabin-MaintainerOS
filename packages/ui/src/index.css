@@ -235,6 +235,28 @@
     );
   }
 
+  /* Secondary controls of a row: there when it is pointed at, focused or one of its menus is open. */
+  .ui-reveal {
+    opacity: 0;
+    transition: opacity 0.16s ease;
+  }
+
+  .ui-row:hover .ui-reveal,
+  .ui-row:focus-within .ui-reveal,
+  .ui-reveal:has([aria-expanded='true']) {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .ui-reveal {
+      opacity: 1;
+    }
+  }
+
+  .ui-text-button {
+    @apply rounded px-1 text-[13px] text-zinc-700 underline-offset-4 outline-none hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink disabled:text-zinc-500 disabled:hover:no-underline;
+  }
+
   .ui-skeleton {
     @apply animate-pulse rounded-full bg-zinc-900/10 motion-reduce:animate-none;
   }
