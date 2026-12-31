@@ -13,10 +13,13 @@
     "dev:desktop": "npm run build -w apps/desktop && npm run start -w apps/desktop",
     "dev": "npm run dev --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
-    "start": "npm run start --workspaces --if-present"
+    "start": "npm run start --workspaces --if-present",
+    "test": "vitest run",
+    "typecheck": "npm run build:all"
   },
   "devDependencies": {
-    "@types/node": "^20.11.0",
-    "typescript": "^5.3.3"
+    "@types/node": "^22.0.0",
+    "typescript": "^5.3.3",
+    "vitest": "^5.1.2"
   }
 }

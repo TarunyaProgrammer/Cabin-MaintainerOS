@@ -3,7 +3,7 @@ import { z } from 'zod';
 // Check & Review Status Enums
 export type CheckStatus = 'passed' | 'failed' | 'pending' | 'unknown';
 export type ReviewStatus = 'pending' | 'reviewing' | 'ready' | 'error';
-export type ApprovalDecision = 'approve' | 'request_changes' | 'comment' | 'pending';
+export type ApprovalDecision = 'approve' | 'request_changes' | 'comment' | 'resolved_locally' | 'pending';
 
 // Settings Schema
 export const SettingsSchema = z.object({
@@ -12,7 +12,30 @@ export const SettingsSchema = z.object({
   antigravityPath: z.string().default(''),
   theme: z.enum(['light', 'dark']).default('dark'),
 });
+/** Main-process only: contains the decrypted token. Never send this over IPC. */
 export type Settings = z.infer<typeof SettingsSchema>;
+
+/** What the renderer may see. The token itself is write-only from the UI. */
+export interface PublicSettings {
+  hasGithubToken: boolean;
+  /** False when the OS keychain is unavailable; saving a token is refused in that case. */
+  secureStorageAvailable: boolean;
+  workspacePath: string;
+  antigravityPath: string;
+  theme: 'light' | 'dark';
+}
+
+/** Omitted fields are left unchanged. An empty githubToken removes the saved token. */
+export const SettingsUpdateSchema = z
+  .object({
+    githubToken: z.string().trim().max(500),
+    workspacePath: z.string().trim().min(1).max(1000),
+    antigravityPath: z.string().trim().max(1000),
+    theme: z.enum(['light', 'dark']),
+  })
+  .partial()
+  .strict();
+export type SettingsUpdate = z.infer<typeof SettingsUpdateSchema>;
 
 // Repository Schema
 export const RepositorySchema = z.object({
@@ -96,7 +119,7 @@ export const PullRequestSchema = z.object({
   dcoStatus: z.enum(['passed', 'failed', 'pending', 'unknown']).default('unknown'),
   lastUpdated: z.string(),
   aiStatus: z.enum(['pending', 'reviewing', 'ready', 'error']).default('pending'),
-  reviewStatus: z.enum(['approve', 'request_changes', 'comment', 'pending']).default('pending'),
+  reviewStatus: z.enum(['approve', 'request_changes', 'comment', 'resolved_locally', 'pending']).default('pending'),
   branchName: z.string(),
   targetBranch: z.string().default('main'),
   description: z.string().optional(),
@@ -123,7 +146,8 @@ export interface ReviewSession {
   decision: ApprovalDecision;
   reviewedAt: string;
   aiSummary: string;
-  reviewResult: ReviewResult;
+  /** Null when no AI review was run for this decision. */
+  reviewResult: ReviewResult | null;
   discussionSummary: DiscussionSummary;
   workerLogs: WorkerLog[];
 }
