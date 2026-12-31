@@ -2,7 +2,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 // Types only: a sandboxed preload cannot load other modules
 import type {
   ActionResult,
+  AssignClaim,
+  ContributorPolicy,
+  ContributorSnapshot,
   InboxSnapshot,
+  ItemRef,
   MergeMethod,
   PinnedPullRef,
   PublicSettings,
@@ -130,5 +134,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   resolveReviewLocally: (owner: string, repo: string, prNumber: number, commentText: string): Promise<void> =>
-    ipcRenderer.invoke('review:resolve-locally', owner, repo, prNumber, commentText)
+    ipcRenderer.invoke('review:resolve-locally', owner, repo, prNumber, commentText),
+
+  // Contributors
+  getContributors: (): Promise<ContributorSnapshot> => ipcRenderer.invoke('contributors:get'),
+  refreshContributors: (force?: boolean): Promise<ContributorSnapshot> =>
+    ipcRenderer.invoke('contributors:refresh', force),
+  getContributorPolicy: (): Promise<ContributorPolicy> => ipcRenderer.invoke('contributors:get-policy'),
+  saveContributorPolicy: (policy: ContributorPolicy): Promise<void> =>
+    ipcRenderer.invoke('contributors:save-policy', policy),
+  assignClaim: (input: AssignClaim): Promise<ActionResult> => ipcRenderer.invoke('contributors:assign', input),
+  unassignClaim: (ref: ItemRef, login: string): Promise<ActionResult> =>
+    ipcRenderer.invoke('contributors:unassign', ref, login),
+  onContributorsUpdated: (callback: (snapshot: ContributorSnapshot) => void) => {
+    const listener = (_event: any, snapshot: ContributorSnapshot) => callback(snapshot);
+    ipcRenderer.on('contributors:updated', listener);
+    return () => ipcRenderer.removeListener('contributors:updated', listener);
+  },
 });

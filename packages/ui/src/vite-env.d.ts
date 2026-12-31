@@ -1,13 +1,17 @@
 import {
   ActionResult,
+  AssignClaim,
+  ContributorPolicy,
+  ContributorSnapshot,
   InboxSnapshot,
+  ItemRef,
   MergeMethod,
   PinnedPullRef,
   PublicSettings,
-  SettingsUpdate,
   Repository,
-  ReviewSession,
   ReviewResult,
+  ReviewSession,
+  SettingsUpdate,
 } from '@cabin/shared';
 
 export interface ElectronAPI {
@@ -64,6 +68,13 @@ export interface ElectronAPI {
   mergeBotPullRequests(refs: PinnedPullRef[], method: MergeMethod): Promise<ActionResult[]>;
   rerunFailedChecks(ref: PinnedPullRef): Promise<ActionResult>;
   onInboxUpdated(cb: (s: InboxSnapshot) => void): () => void;
+  getContributors: () => Promise<ContributorSnapshot>;
+  refreshContributors: (force?: boolean) => Promise<ContributorSnapshot>;
+  getContributorPolicy: () => Promise<ContributorPolicy>;
+  saveContributorPolicy: (policy: ContributorPolicy) => Promise<void>;
+  assignClaim: (input: AssignClaim) => Promise<ActionResult>;
+  unassignClaim: (ref: ItemRef, login: string) => Promise<ActionResult>;
+  onContributorsUpdated: (callback: (snapshot: ContributorSnapshot) => void) => () => void;
 }
 
 declare global {

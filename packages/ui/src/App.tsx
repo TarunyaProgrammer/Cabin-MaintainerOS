@@ -9,6 +9,7 @@ import { Repositories } from './components/Repositories';
 import { History } from './components/History';
 import { Settings } from './components/Settings';
 import { ReviewPage } from './components/ReviewPage';
+import { Contributors } from './components/contributors/Contributors';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,6 +30,7 @@ export const App: React.FC = () => {
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/queue" element={<ReviewQueue />} />
+            <Route path="/contributors" element={<Contributors />} />
             <Route path="/repos" element={<Repositories />} />
             <Route path="/history" element={<History />} />
             <Route path="/settings" element={<Settings />} />

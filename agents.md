@@ -75,6 +75,12 @@ Throttle: minimum 2m window unless `force=true`. Callers that arrive during a sy
 * `mergeMany` accepts at most 25 PRs, only from `DEPENDENCY_BOTS`, because any GitHub App can open a PR as a bot.
 * The UI confirms actions, main logs them (`[Action]`) and refreshes the inbox in the background.
 
+### Contributors
+`src/contributor-service.ts` -> `fetchContributorData()` (`packages/github/src/contributors.ts`) -> documents `contributors` and `contributor-policy` -> Emit `contributors:updated`.
+Throttle: 5m unless forced or the token changed. A part GitHub fails to return keeps its earlier data and adds a warning.
+* Claims are read from comments by `readClaimIntent()` (`claim-text.ts`). It prefers missing a phrase over a false claim; add every new phrase to its tests.
+* `assignClaim()` reads the issue again and checks that GitHub really assigned the person.
+
 ### Context Pipeline
 `ReviewPipeline.execute()` sequence:
 1. `GitHubWorker` (15%): Fetches PR details, commits, changed files via `githubService`.
@@ -132,6 +138,10 @@ Output: Unified JSON metadata payload.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update`.
 * `onReviewLog(callback)` -> Listens to `review:log-update`.
 * `onPendingReviewsUpdated(callback)` -> Listens to `github:pending-updated`.
+* `getContributors()` / `refreshContributors(force)` -> `contributors:get` (cached) / `contributors:refresh` -> `Promise<ContributorSnapshot>`
+* `getContributorPolicy()` / `saveContributorPolicy(policy)` -> `contributors:get-policy` / `contributors:save-policy`
+* `assignClaim(input)` / `unassignClaim(ref, login)` -> `contributors:assign` / `contributors:unassign` -> `Promise<ActionResult>` (a refusal is `ok: false`, not an exception)
+* `onContributorsUpdated(callback)` -> Listens to `contributors:updated`.
 * `onSyncError(callback)` -> Listens to `github:sync-error`.
 * `onAntigravityChatResponse(callback)` -> Listens to `review:chat-log`.
 

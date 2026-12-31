@@ -8,7 +8,8 @@ import {
   History as HistoryIcon, 
   Settings as SettingsIcon,
   AlertCircle,
-  X
+  X,
+  Users
 } from 'lucide-react';
 import { useCabinStore } from '../store';
 import { useInboxStore } from '../inbox-store';
@@ -41,6 +42,7 @@ export const Layout: React.FC = () => {
     { name: 'Inbox', to: '/inbox', icon: InboxIcon, count: inboxCount },
     { name: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
     { name: 'Review Queue', to: '/queue', icon: GitPullRequest },
+    { name: 'Contributors', to: '/contributors', icon: Users },
     { name: 'Repositories', to: '/repos', icon: Database },
     { name: 'History', to: '/history', icon: HistoryIcon },
     { name: 'Settings', to: '/settings', icon: SettingsIcon },

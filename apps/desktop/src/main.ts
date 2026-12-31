@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
 import { InboxService } from './inbox-service';
+import { ContributorService } from './contributor-service';
 import { registerIpcHandlers } from './ipc';
 import { IpcContext } from './ipc/context';
 import { SecureStorage, SettingsService } from './settings-service';
@@ -86,11 +87,19 @@ async function createContext(): Promise<IpcContext> {
     onUpdated: (snapshot) => send('inbox:updated', snapshot),
   });
 
+  const contributors = new ContributorService({
+    db,
+    getGitHub: findGitHub,
+    getInbox: () => inbox.refresh(),
+    onUpdated: (snapshot) => send('contributors:updated', snapshot),
+  });
+
   return {
     db,
     settings,
     sync,
     inbox,
+    contributors,
     reposDir,
     getGitHub: async () => {
       const service = await findGitHub();
@@ -113,6 +122,7 @@ async function start() {
   const syncAll = () => {
     void ctx.sync.syncInBackground();
     void ctx.inbox.refreshInBackground();
+    void ctx.contributors.refreshInBackground(); // Shares the inbox refresh above
   };
   setTimeout(syncAll, INITIAL_SYNC_DELAY_MS);
   setInterval(syncAll, SYNC_INTERVAL_MS);
