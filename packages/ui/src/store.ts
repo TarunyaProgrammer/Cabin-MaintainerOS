@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { Settings, Repository, PullRequest, ReviewSession, ReviewResult, DiscussionSummary, RepositoryContext, WorkerLog } from '@cabin/shared';
+import { PublicSettings, SettingsUpdate, Repository, PullRequest, ReviewSession, ReviewResult, DiscussionSummary, RepositoryContext, WorkerLog } from '@cabin/shared';
+import { errorMessage, isNotFoundError } from './lib/errors';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
@@ -8,6 +9,8 @@ export interface ChatMessage {
 }
 
 interface ActiveReviewState {
+  loadStatus: 'loading' | 'ready' | 'not_found' | 'error';
+  loadError: string | null;
   pullRequest: PullRequest | null;
   discussionSummary: DiscussionSummary | null;
   repositoryContext: RepositoryContext | null;
@@ -17,6 +20,7 @@ interface ActiveReviewState {
   pipelineRunning: boolean;
   pipelineProgress: { stepName: string; progress: number; status: string } | null;
   aiRunning: boolean;
+  aiError: string | null;
   aiLogs: string;
   chatMessages: ChatMessage[];
   chatLoading: boolean;
@@ -24,501 +28,376 @@ interface ActiveReviewState {
 }
 
 interface CabinStore {
-  settings: Settings;
+  settings: PublicSettings;
   repositories: Repository[];
   reviews: PullRequest[];
   history: ReviewSession[];
   loadingReviews: boolean;
   loadingHistory: boolean;
   error: string | null;
+  errorSource: string | null;
 
   // Actions
+  dismissError: () => void;
   loadSettings: () => Promise<void>;
-  saveSettings: (settings: Partial<Settings>) => Promise<void>;
+  /** Rejects when the settings could not be saved. */
+  saveSettings: (update: SettingsUpdate) => Promise<void>;
   loadRepositories: () => Promise<void>;
   deleteRepository: (id: string) => Promise<void>;
+  openLocalFolder: (owner: string, repo: string) => Promise<void>;
   loadHistory: () => Promise<void>;
   fetchReviews: (force?: boolean) => Promise<void>;
 
   // Active Review State
   activeReview: ActiveReviewState;
-  setActiveReviewPR: (pr: PullRequest) => void;
   fetchAndSetActivePR: (owner: string, repo: string, prNumber: number) => Promise<void>;
   prepareActiveReview: () => Promise<void>;
   runAIReview: () => Promise<void>;
+  resetActiveReview: () => void;
+  sendChatMessage: (question: string, context: string) => Promise<void>;
+
+  // These reject when GitHub or the database refuses the change, so callers must handle the error.
   submitReviewDecision: (action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT', comment: string) => Promise<void>;
+  resolveReviewLocally: (owner: string, repo: string, prNumber: number, comment: string) => Promise<void>;
   addLabels: (labels: string[]) => Promise<void>;
   removeLabel: (labelName: string) => Promise<void>;
   addAssignees: (assignees: string[]) => Promise<void>;
   removeAssignees: (assignees: string[]) => Promise<void>;
-  resetActiveReview: () => void;
-  sendChatMessage: (question: string, context: string) => Promise<void>;
-  resolveReviewLocally: (owner: string, repo: string, prNumber: number, comment: string) => Promise<void>;
 }
 
-export const useCabinStore = create<CabinStore>((set, get) => ({
-  settings: {
-    githubToken: '',
-    workspacePath: '',
-    antigravityPath: '',
-    theme: 'dark',
-  },
-  repositories: [],
-  reviews: [],
-  history: [],
-  loadingReviews: false,
-  loadingHistory: false,
-  error: null,
+const emptyActiveReview = (): ActiveReviewState => ({
+  loadStatus: 'loading',
+  loadError: null,
+  pullRequest: null,
+  discussionSummary: null,
+  repositoryContext: null,
+  workerLogs: [],
+  localPath: '',
+  aiReviewResult: null,
+  pipelineRunning: false,
+  pipelineProgress: null,
+  aiRunning: false,
+  aiError: null,
+  aiLogs: '',
+  chatMessages: [],
+  chatLoading: false,
+  chatStreamingResponse: '',
+});
 
-  activeReview: {
-    pullRequest: null,
-    discussionSummary: null,
-    repositoryContext: null,
-    workerLogs: [],
-    localPath: '',
-    aiReviewResult: null,
-    pipelineRunning: false,
-    pipelineProgress: null,
-    aiRunning: false,
-    aiLogs: '',
-    chatMessages: [],
-    chatLoading: false,
-    chatStreamingResponse: '',
-  },
+export const useCabinStore = create<CabinStore>((set, get) => {
+  // Bumped whenever another PR is opened, so late responses for the previous one are dropped.
+  let reviewGeneration = 0;
 
-  loadSettings: async () => {
-    try {
-      const settings = await window.electronAPI.getSettings();
-      set({ settings });
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
+  const patchActive = (
+    generation: number,
+    patch: (active: ActiveReviewState) => Partial<ActiveReviewState>
+  ) => {
+    if (generation !== reviewGeneration) return;
+    set((state) => ({ activeReview: { ...state.activeReview, ...patch(state.activeReview) } }));
+  };
 
-  saveSettings: async (newSettings) => {
-    try {
-      await window.electronAPI.saveSettings(newSettings);
-      const settings = await window.electronAPI.getSettings();
-      set({ settings });
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-
-  loadRepositories: async () => {
-    try {
-      const repositories = await window.electronAPI.getRepositories();
-      set({ repositories });
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-
-  deleteRepository: async (id) => {
-    try {
-      await window.electronAPI.deleteRepository(id);
-      await get().loadRepositories();
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-
-  loadHistory: async () => {
-    set({ loadingHistory: true });
-    try {
-      const history = await window.electronAPI.getReviewSessions();
-      set({ history, loadingHistory: false });
-    } catch (err: any) {
-      set({ error: err.message, loadingHistory: false });
-    }
-  },
-
-  fetchReviews: async (force?: boolean) => {
-    set({ loadingReviews: true, error: null });
-    try {
-      const reviews = await window.electronAPI.fetchPendingReviews(force);
-      set({ reviews, loadingReviews: false });
-    } catch (err: any) {
-      set({ error: err.message, loadingReviews: false });
-    }
-  },
-
-  setActiveReviewPR: (pr) => {
-    set((state) => ({
-      activeReview: {
-        ...state.activeReview,
-        pullRequest: pr,
-        discussionSummary: null,
-        repositoryContext: null,
-        workerLogs: [],
-        localPath: '',
-        aiReviewResult: null,
-        pipelineRunning: false,
-        pipelineProgress: null,
-        aiRunning: false,
-        aiLogs: '',
-        chatMessages: [],
-        chatLoading: false,
-        chatStreamingResponse: '',
-      },
-    }));
-  },
-
-  fetchAndSetActivePR: async (owner, repo, prNumber) => {
-    try {
-      const pr = await window.electronAPI.fetchPRDetails(owner, repo, prNumber);
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          pullRequest: pr,
-          discussionSummary: null,
-          repositoryContext: null,
-          workerLogs: [],
-          localPath: '',
-          aiReviewResult: null,
-          pipelineRunning: false,
-          pipelineProgress: null,
-          aiRunning: false,
-          aiLogs: '',
-          chatMessages: [],
-          chatLoading: false,
-          chatStreamingResponse: '',
-        },
-      }));
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-
-  prepareActiveReview: async () => {
-    const { pullRequest } = get().activeReview;
-    if (!pullRequest) return;
-
-    set((state) => ({
-      activeReview: {
-        ...state.activeReview,
-        pipelineRunning: true,
-        pipelineProgress: { stepName: 'Initializing...', progress: 0, status: 'running' },
-      },
-    }));
-
-    // Setup real-time progress updates listener
-    const unsubscribe = window.electronAPI.onReviewProgress((progressUpdate) => {
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          pipelineProgress: progressUpdate,
-        },
-      }));
+  const patchPullRequest = (id: string, patch: (pr: PullRequest) => Partial<PullRequest>) =>
+    set((state) => {
+      const pr = state.activeReview.pullRequest;
+      if (!pr || pr.id !== id) return {};
+      return { activeReview: { ...state.activeReview, pullRequest: { ...pr, ...patch(pr) } } };
     });
 
-    try {
-      const result = await window.electronAPI.prepareReview(
-        pullRequest.repoOwner,
-        pullRequest.repoName,
-        pullRequest.prNumber,
-        pullRequest.branchName,
-        pullRequest.targetBranch
-      );
+  const fail = (source: string, err: unknown) => set({ error: errorMessage(err), errorSource: source });
 
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
+  // Only the action that raised an error clears it; an unrelated success must not hide it.
+  const succeed = (source: string) => {
+    if (get().errorSource === source) set({ error: null, errorSource: null });
+  };
+
+  const beep = () => {
+    window.electronAPI.playBeep().catch(() => {});
+  };
+
+  return {
+    settings: {
+      hasGithubToken: false,
+      secureStorageAvailable: true,
+      workspacePath: '',
+      antigravityPath: '',
+      theme: 'dark',
+    },
+    repositories: [],
+    reviews: [],
+    history: [],
+    loadingReviews: false,
+    loadingHistory: false,
+    error: null,
+    errorSource: null,
+
+    activeReview: emptyActiveReview(),
+
+    dismissError: () => set({ error: null, errorSource: null }),
+
+    loadSettings: async () => {
+      try {
+        const settings = await window.electronAPI.getSettings();
+        set({ settings });
+        succeed('settings');
+      } catch (err) {
+        fail('settings', err);
+      }
+    },
+
+    saveSettings: async (update) => {
+      await window.electronAPI.saveSettings(update);
+      await get().loadSettings();
+    },
+
+    loadRepositories: async () => {
+      try {
+        const repositories = await window.electronAPI.getRepositories();
+        set({ repositories });
+        succeed('repositories');
+      } catch (err) {
+        fail('repositories', err);
+      }
+    },
+
+    deleteRepository: async (id) => {
+      try {
+        await window.electronAPI.deleteRepository(id);
+        succeed('delete-repository');
+        await get().loadRepositories();
+      } catch (err) {
+        fail('delete-repository', err);
+      }
+    },
+
+    openLocalFolder: async (owner, repo) => {
+      try {
+        await window.electronAPI.openLocalFolder(owner, repo);
+        succeed('open-folder');
+      } catch (err) {
+        fail('open-folder', err);
+      }
+    },
+
+    loadHistory: async () => {
+      set({ loadingHistory: true });
+      try {
+        const history = await window.electronAPI.getReviewSessions();
+        set({ history, loadingHistory: false });
+        succeed('history');
+      } catch (err) {
+        set({ loadingHistory: false });
+        fail('history', err);
+      }
+    },
+
+    fetchReviews: async (force) => {
+      set({ loadingReviews: true });
+      try {
+        const reviews = await window.electronAPI.fetchPendingReviews(force);
+        set({ reviews, loadingReviews: false });
+        succeed('reviews');
+      } catch (err) {
+        set({ loadingReviews: false });
+        fail('reviews', err);
+      }
+    },
+
+    fetchAndSetActivePR: async (owner, repo, prNumber) => {
+      const generation = ++reviewGeneration;
+      set({ activeReview: emptyActiveReview() });
+      try {
+        const pullRequest = await window.electronAPI.fetchPRDetails(owner, repo, prNumber);
+        patchActive(generation, () =>
+          pullRequest ? { pullRequest, loadStatus: 'ready' } : { loadStatus: 'not_found' }
+        );
+      } catch (err) {
+        const message = errorMessage(err);
+        patchActive(generation, () => ({
+          loadStatus: isNotFoundError(message) ? 'not_found' : 'error',
+          loadError: message,
+        }));
+      }
+    },
+
+    prepareActiveReview: async () => {
+      const { pullRequest } = get().activeReview;
+      if (!pullRequest) return;
+      const generation = reviewGeneration;
+
+      patchActive(generation, () => ({
+        pipelineRunning: true,
+        pipelineProgress: { stepName: 'Initializing...', progress: 0, status: 'running' },
+      }));
+
+      const unsubscribe = window.electronAPI.onReviewProgress((pipelineProgress) => {
+        patchActive(generation, () => ({ pipelineProgress }));
+      });
+
+      try {
+        const result = await window.electronAPI.prepareReview(
+          pullRequest.repoOwner,
+          pullRequest.repoName,
+          pullRequest.prNumber,
+          pullRequest.targetBranch
+        );
+
+        patchActive(generation, () => ({
           pullRequest: result.pullRequest,
           discussionSummary: result.discussionSummary,
           repositoryContext: result.repositoryContext,
           workerLogs: result.workerLogs,
           localPath: result.localPath,
           pipelineRunning: false,
-        },
-      }));
+        }));
 
-      // Update reviews list with the prepared PR status
-      set((state) => ({
-        reviews: state.reviews.map((r) =>
-          r.id === pullRequest.id ? { ...r, ciStatus: result.pullRequest.ciStatus, mergeConflictStatus: result.pullRequest.mergeConflictStatus } : r
-        ),
-      }));
+        // Update reviews list with the prepared PR status
+        set((state) => ({
+          reviews: state.reviews.map((r) =>
+            r.id === pullRequest.id ? { ...r, ciStatus: result.pullRequest.ciStatus, mergeConflictStatus: result.pullRequest.mergeConflictStatus } : r
+          ),
+        }));
 
-      await get().loadRepositories();
-      window.electronAPI.playBeep().catch(() => {});
-    } catch (err: any) {
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
+        await get().loadRepositories();
+        beep();
+      } catch (err) {
+        patchActive(generation, () => ({
           pipelineRunning: false,
-          pipelineProgress: { stepName: `Failed: ${err.message}`, progress: 100, status: 'failed' },
-        },
-      }));
-    } finally {
-      unsubscribe();
-    }
-  },
+          pipelineProgress: { stepName: errorMessage(err), progress: 100, status: 'failed' },
+        }));
+      } finally {
+        unsubscribe();
+      }
+    },
 
-  runAIReview: async () => {
-    const { pullRequest, localPath } = get().activeReview;
-    if (!pullRequest || !localPath) return;
+    runAIReview: async () => {
+      const { pullRequest, localPath } = get().activeReview;
+      if (!pullRequest || !localPath) return;
+      const generation = reviewGeneration;
 
-    set((state) => ({
-      activeReview: {
-        ...state.activeReview,
+      patchActive(generation, () => ({
         aiRunning: true,
+        aiError: null,
         aiLogs: '[Cabin] Initializing Antigravity Review Runner...\n',
-      },
-    }));
-
-    const unsubscribe = window.electronAPI.onReviewLog((logChunk) => {
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          aiLogs: state.activeReview.aiLogs + logChunk,
-        },
       }));
-    });
 
-    try {
-      const aiReviewResult = await window.electronAPI.runAIReview(
-        pullRequest.id,
-        localPath,
-        pullRequest.prNumber
-      );
+      const unsubscribe = window.electronAPI.onReviewLog((chunk) => {
+        patchActive(generation, (active) => ({ aiLogs: active.aiLogs + chunk }));
+      });
 
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          aiReviewResult,
-          aiRunning: false,
-        },
-      }));
-      window.electronAPI.playBeep().catch(() => {});
-    } catch (err: any) {
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          aiLogs: state.activeReview.aiLogs + `\n[AI Review Error] ${err.message}\n`,
-          aiRunning: false,
-        },
-      }));
-    } finally {
-      unsubscribe();
-    }
-  },
+      try {
+        const aiReviewResult = await window.electronAPI.runAIReview(
+          pullRequest.repoOwner,
+          pullRequest.repoName,
+          pullRequest.prNumber,
+          pullRequest.targetBranch
+        );
+        patchActive(generation, () => ({ aiReviewResult, aiRunning: false }));
+        beep();
+      } catch (err) {
+        patchActive(generation, () => ({ aiError: errorMessage(err), aiRunning: false }));
+      } finally {
+        unsubscribe();
+      }
+    },
 
-  submitReviewDecision: async (action, comment) => {
-    const { pullRequest } = get().activeReview;
-    if (!pullRequest) return;
+    submitReviewDecision: async (action, comment) => {
+      const { pullRequest, aiReviewResult } = get().activeReview;
+      if (!pullRequest) throw new Error('The pull request is not loaded.');
 
-    try {
       await window.electronAPI.submitDecision(
         pullRequest.repoOwner,
         pullRequest.repoName,
         pullRequest.prNumber,
         action,
-        comment
+        comment,
+        aiReviewResult
       );
-      
-      // Update review status in active state
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          pullRequest: state.activeReview.pullRequest
-            ? { ...state.activeReview.pullRequest, reviewStatus: action.toLowerCase() as any }
-            : null,
-        },
-      }));
 
-      // Refresh history & reviews
+      patchPullRequest(pullRequest.id, () => ({
+        reviewStatus: action.toLowerCase() as PullRequest['reviewStatus'],
+      }));
       await get().loadHistory();
       await get().fetchReviews();
-      window.electronAPI.playBeep().catch(() => {});
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
+      beep();
+    },
 
-  addLabels: async (labels) => {
-    const { pullRequest } = get().activeReview;
-    if (!pullRequest) return;
-    try {
-      await window.electronAPI.addLabels(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, labels);
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          pullRequest: state.activeReview.pullRequest
-            ? { ...state.activeReview.pullRequest, labels: [...state.activeReview.pullRequest.labels, ...labels] }
-            : null,
-        },
-      }));
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
+    resolveReviewLocally: async (owner, repo, prNumber, comment) => {
+      await window.electronAPI.resolveReviewLocally(owner, repo, prNumber, comment);
 
-  removeLabel: async (labelName) => {
-    const { pullRequest } = get().activeReview;
-    if (!pullRequest) return;
-    try {
-      await window.electronAPI.removeLabel(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, labelName);
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          pullRequest: state.activeReview.pullRequest
-            ? { ...state.activeReview.pullRequest, labels: state.activeReview.pullRequest.labels.filter((l) => l !== labelName) }
-            : null,
-        },
-      }));
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-
-  addAssignees: async (assignees) => {
-    const { pullRequest } = get().activeReview;
-    if (!pullRequest) return;
-    try {
-      await window.electronAPI.addAssignees(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, assignees);
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          pullRequest: state.activeReview.pullRequest
-            ? { ...state.activeReview.pullRequest, assignees: [...state.activeReview.pullRequest.assignees, ...assignees] }
-            : null,
-        },
-      }));
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-
-  removeAssignees: async (assignees) => {
-    const { pullRequest } = get().activeReview;
-    if (!pullRequest) return;
-    try {
-      await window.electronAPI.removeAssignees(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, assignees);
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          pullRequest: state.activeReview.pullRequest
-            ? { ...state.activeReview.pullRequest, assignees: state.activeReview.pullRequest.assignees.filter((a: string) => !assignees.includes(a)) }
-            : null,
-        },
-      }));
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-
-  resetActiveReview: () => {
-    set((state) => ({
-      activeReview: {
-        pullRequest: null,
-        discussionSummary: null,
-        repositoryContext: null,
-        workerLogs: [],
-        localPath: '',
-        aiReviewResult: null,
-        pipelineRunning: false,
-        pipelineProgress: null,
-        aiRunning: false,
-        aiLogs: '',
-        chatMessages: [],
-        chatLoading: false,
-        chatStreamingResponse: '',
-      },
-    }));
-  },
-
-  sendChatMessage: async (question, context) => {
-    const { pullRequest, localPath } = get().activeReview;
-    if (!pullRequest || !localPath) return;
-
-    const userMsg: ChatMessage = {
-      role: 'user',
-      content: question,
-      timestamp: Date.now(),
-    };
-
-    set((state) => ({
-      activeReview: {
-        ...state.activeReview,
-        chatMessages: [...state.activeReview.chatMessages, userMsg],
-        chatLoading: true,
-        chatStreamingResponse: '',
-      },
-    }));
-
-    const unsubscribe = window.electronAPI.onAntigravityChatResponse((chunk) => {
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          chatStreamingResponse: state.activeReview.chatStreamingResponse + chunk,
-        },
-      }));
-    });
-
-    try {
-      const fullResponse = await window.electronAPI.askAntigravity(
-        localPath,
-        pullRequest.prNumber,
-        question,
-        context
-      );
-
-      const assistantMsg: ChatMessage = {
-        role: 'assistant',
-        content: fullResponse || get().activeReview.chatStreamingResponse,
-        timestamp: Date.now(),
-      };
-
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          chatMessages: [...state.activeReview.chatMessages, assistantMsg],
-          chatLoading: false,
-          chatStreamingResponse: '',
-        },
-      }));
-    } catch (err: any) {
-      const errorMsg: ChatMessage = {
-        role: 'assistant',
-        content: `Error communicating with Antigravity: ${err.message}`,
-        timestamp: Date.now(),
-      };
-      set((state) => ({
-        activeReview: {
-          ...state.activeReview,
-          chatMessages: [...state.activeReview.chatMessages, errorMsg],
-          chatLoading: false,
-          chatStreamingResponse: '',
-        },
-      }));
-    } finally {
-      unsubscribe();
-    }
-  },
-
-  resolveReviewLocally: async (owner, repo, prNumber, comment) => {
-    try {
-      await window.electronAPI.resolveReviewLocally(
-        owner,
-        repo,
-        prNumber,
-        comment
-      );
       const active = get().activeReview.pullRequest;
       if (active && active.repoOwner === owner && active.repoName === repo && active.prNumber === prNumber) {
-        set((state) => ({
-          activeReview: {
-            ...state.activeReview,
-            pullRequest: { ...active, reviewStatus: 'approve' },
-          },
-        }));
+        patchPullRequest(active.id, () => ({ reviewStatus: 'resolved_locally' }));
       }
       await get().loadHistory();
       await get().fetchReviews();
-      window.electronAPI.playBeep().catch(() => {});
-    } catch (err: any) {
-      set({ error: err.message });
-    }
-  },
-}));
+      beep();
+    },
+
+    addLabels: async (labels) => {
+      const { pullRequest } = get().activeReview;
+      if (!pullRequest) return;
+      await window.electronAPI.addLabels(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, labels);
+      patchPullRequest(pullRequest.id, (pr) => ({ labels: [...new Set([...pr.labels, ...labels])] }));
+    },
+
+    removeLabel: async (labelName) => {
+      const { pullRequest } = get().activeReview;
+      if (!pullRequest) return;
+      await window.electronAPI.removeLabel(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, labelName);
+      patchPullRequest(pullRequest.id, (pr) => ({ labels: pr.labels.filter((l) => l !== labelName) }));
+    },
+
+    addAssignees: async (assignees) => {
+      const { pullRequest } = get().activeReview;
+      if (!pullRequest) return;
+      await window.electronAPI.addAssignees(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, assignees);
+      patchPullRequest(pullRequest.id, (pr) => ({ assignees: [...new Set([...(pr.assignees ?? []), ...assignees])] }));
+    },
+
+    removeAssignees: async (assignees) => {
+      const { pullRequest } = get().activeReview;
+      if (!pullRequest) return;
+      await window.electronAPI.removeAssignees(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, assignees);
+      patchPullRequest(pullRequest.id, (pr) => ({ assignees: (pr.assignees ?? []).filter((a) => !assignees.includes(a)) }));
+    },
+
+    resetActiveReview: () => {
+      reviewGeneration++;
+      set({ activeReview: emptyActiveReview() });
+    },
+
+    sendChatMessage: async (question, context) => {
+      const { pullRequest, localPath } = get().activeReview;
+      if (!pullRequest || !localPath) return;
+      const generation = reviewGeneration;
+
+      const addMessage = (role: ChatMessage['role'], content: string) =>
+        patchActive(generation, (active) => ({
+          chatMessages: [...active.chatMessages, { role, content, timestamp: Date.now() }],
+          chatLoading: role === 'user',
+          chatStreamingResponse: '',
+        }));
+
+      addMessage('user', question);
+
+      const unsubscribe = window.electronAPI.onAntigravityChatResponse((chunk) => {
+        patchActive(generation, (active) => ({ chatStreamingResponse: active.chatStreamingResponse + chunk }));
+      });
+
+      try {
+        const fullResponse = await window.electronAPI.askAntigravity(
+          pullRequest.repoOwner,
+          pullRequest.repoName,
+          pullRequest.prNumber,
+          question,
+          context
+        );
+        addMessage('assistant', fullResponse || get().activeReview.chatStreamingResponse);
+      } catch (err) {
+        addMessage('assistant', `Error communicating with Antigravity: ${errorMessage(err)}`);
+      } finally {
+        unsubscribe();
+      }
+    },
+  };
+});

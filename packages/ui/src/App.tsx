@@ -29,7 +29,7 @@ export const App: React.FC = () => {
             <Route path="/repos" element={<Repositories />} />
             <Route path="/history" element={<History />} />
             <Route path="/settings" element={<Settings />} />
-            <Route path="/review/:prNumber" element={<ReviewPage />} />
+            <Route path="/review/:owner/:repo/:prNumber" element={<ReviewPage />} />
           </Route>
         </Routes>
       </Router>

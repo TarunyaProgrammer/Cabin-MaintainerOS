@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { useCabinStore } from '../store';
 import { PullRequest, CheckStatus } from '@cabin/shared';
+import { errorMessage } from '../lib/errors';
+import { reviewPath } from '../lib/routes';
 
 type GroupBy = 'none' | 'repo';
 type SortBy = 'newest' | 'oldest' | 'alpha';
@@ -57,7 +59,6 @@ export const ReviewQueue: React.FC = () => {
     loadingReviews, 
     fetchReviews, 
     settings, 
-    setActiveReviewPR,
     resolveReviewLocally
   } = useCabinStore();
 
@@ -66,16 +67,17 @@ export const ReviewQueue: React.FC = () => {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [resolvePr, setResolvePr] = useState<PullRequest | null>(null);
   const [resolveComment, setResolveComment] = useState('');
+  const [resolving, setResolving] = useState(false);
+  const [resolveError, setResolveError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (settings.githubToken) {
+    if (settings.hasGithubToken) {
       fetchReviews();
     }
-  }, [settings.githubToken]);
+  }, [settings.hasGithubToken]);
 
   const handlePrepareReview = (pr: PullRequest) => {
-    setActiveReviewPR(pr);
-    navigate(`/review/${pr.prNumber}`);
+    navigate(reviewPath(pr.repoOwner, pr.repoName, pr.prNumber));
   };
 
   const openOnGitHub = (e: React.MouseEvent, owner: string, repo: string, number: number) => {
@@ -87,11 +89,14 @@ export const ReviewQueue: React.FC = () => {
     e.stopPropagation();
     setResolvePr(pr);
     setResolveComment('');
+    setResolveError(null);
   };
 
   const handleResolveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resolvePr) return;
+    setResolving(true);
+    setResolveError(null);
     try {
       await resolveReviewLocally(
         resolvePr.repoOwner,
@@ -101,7 +106,9 @@ export const ReviewQueue: React.FC = () => {
       );
       setResolvePr(null);
     } catch (err) {
-      console.error(err);
+      setResolveError(errorMessage(err));
+    } finally {
+      setResolving(false);
     }
   };
   const toggleGroupCollapse = (groupKey: string) => {
@@ -255,7 +262,10 @@ export const ReviewQueue: React.FC = () => {
             </button>
 
             <button 
-              onClick={() => handlePrepareReview(pr)}
+              onClick={(e) => {
+                e.stopPropagation();
+                handlePrepareReview(pr);
+              }}
               className="ui-button-primary flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
@@ -279,7 +289,7 @@ export const ReviewQueue: React.FC = () => {
           <p className="text-xs text-zinc-500">Manage incoming pull requests and initiate local AI review pipeline.</p>
         </div>
         
-        {settings.githubToken && (
+        {settings.hasGithubToken && (
           <button 
             disabled={loadingReviews}
             onClick={() => fetchReviews(true)}
@@ -291,7 +301,7 @@ export const ReviewQueue: React.FC = () => {
         )}
       </div>
 
-      {!settings.githubToken ? (
+      {!settings.hasGithubToken ? (
         <div className="ui-card p-12 text-center space-y-4 max-w-lg mx-auto">
           <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto" />
           <h3 className="text-base font-bold text-zinc-800">GitHub Access Token Required</h3>
@@ -424,6 +434,7 @@ export const ReviewQueue: React.FC = () => {
                 Resolve Review Locally
               </span>
               <button 
+                disabled={resolving}
                 onClick={() => setResolvePr(null)}
                 className="text-slate-400 hover:text-slate-700 text-xs transition-colors"
               >
@@ -436,10 +447,11 @@ export const ReviewQueue: React.FC = () => {
                 You are marking PR <strong className="text-zinc-800">#{resolvePr.prNumber}</strong> (<span className="font-mono text-zinc-600">{resolvePr.repositoryId}</span>) as resolved locally. It will be moved to your history and filtered out of your pending queue.
               </p>
               <div className="space-y-1 mt-2">
-                <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider pl-1">
+                <label htmlFor="resolve-comment" className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider pl-1">
                   Optional Comment/Notes
                 </label>
                 <textarea
+                  id="resolve-comment"
                   value={resolveComment}
                   onChange={(e) => setResolveComment(e.target.value)}
                   className="ui-input w-full p-3 text-xs text-zinc-700 focus:outline-none leading-relaxed select-text min-h-[100px] focus:border-zinc-300"
@@ -448,16 +460,24 @@ export const ReviewQueue: React.FC = () => {
               </div>
             </div>
 
+            {resolveError && (
+              <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 select-text">
+                Not saved: {resolveError}
+              </p>
+            )}
+
             <div className="flex items-center gap-3 border-t border-zinc-200 pt-3 justify-end select-none">
               <button
+                disabled={resolving}
                 onClick={() => setResolvePr(null)}
                 className="ui-button-secondary px-4 py-2.5 text-xs font-bold"
               >
                 Cancel
               </button>
               <button
+                disabled={resolving}
                 onClick={handleResolveSubmit}
-                className="ui-button-primary px-5 py-2.5 text-xs font-bold"
+                className="ui-button-primary px-5 py-2.5 text-xs font-bold disabled:opacity-50"
               >
                 Mark Completed
               </button>

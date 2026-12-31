@@ -5,10 +5,14 @@ import {
   CheckCircle,
   XCircle,
   MessageSquare,
+  Archive,
   ArrowUpRight
 } from 'lucide-react';
 import { useCabinStore } from '../store';
 import { useNavigate } from 'react-router-dom';
+import type { ApprovalDecision } from '@cabin/shared';
+import { sessionDecision } from '../lib/decisions';
+import { reviewPath } from '../lib/routes';
 
 export const History: React.FC = () => {
   const { history, loadingHistory, loadHistory } = useCabinStore();
@@ -18,7 +22,7 @@ export const History: React.FC = () => {
     loadHistory();
   }, []);
 
-  const getDecisionBadge = (decision: string) => {
+  const getDecisionBadge = (decision: ApprovalDecision) => {
     const baseClass = "flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border shrink-0";
     if (decision === 'approve') {
       return (
@@ -32,6 +36,13 @@ export const History: React.FC = () => {
         <span className={`${baseClass} bg-rose-50 border-rose-200 text-rose-700`}>
           <XCircle className="h-3 w-3" />
           <span>Changes Requested</span>
+        </span>
+      );
+    } else if (decision === 'resolved_locally') {
+      return (
+        <span className={`${baseClass} bg-indigo-50 border-indigo-200 text-indigo-700`}>
+          <Archive className="h-3 w-3" />
+          <span>Resolved Locally</span>
         </span>
       );
     } else {
@@ -102,6 +113,12 @@ export const History: React.FC = () => {
                   <span className="text-xs font-mono text-zinc-500">#{session.prNumber}</span>
                   <span className="text-zinc-300">•</span>
                   <span className="text-[10px] text-zinc-450 font-mono">Reviewed: {new Date(session.reviewedAt).toLocaleString()}</span>
+                  {!session.reviewResult && (
+                    <>
+                      <span className="text-zinc-300">•</span>
+                      <span className="text-[10px] text-zinc-400">No AI review</span>
+                    </>
+                  )}
                 </div>
                 
                 <p className="text-xs text-zinc-600 italic line-clamp-1">
@@ -110,11 +127,11 @@ export const History: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-3 shrink-0">
-                {getDecisionBadge(session.decision)}
+                {getDecisionBadge(sessionDecision(session))}
                 
                 <button 
                   onClick={() => {
-                    navigate(`/review/${session.prNumber}?owner=${session.repoOwner}&repo=${session.repoName}`);
+                    navigate(reviewPath(session.repoOwner, session.repoName, session.prNumber));
                   }}
                   className="px-2.5 py-1 text-[10px] font-bold bg-zinc-50 border border-zinc-200 text-zinc-650 rounded-md hover:bg-zinc-100 transition-colors"
                   title="Re-review Pull Request"

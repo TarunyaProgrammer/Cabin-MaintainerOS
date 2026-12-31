@@ -10,6 +10,7 @@ import {
   Settings
 } from 'lucide-react';
 import { useCabinStore } from '../store';
+import { countDecisions } from '../lib/decisions';
 import { DonutChart } from './DonutChart';
 
 // Animated Number count-up helper
@@ -67,22 +68,24 @@ export const Dashboard: React.FC = () => {
     loadRepositories();
     loadHistory();
     // Only fetch reviews if we have a token configured
-    if (settings.githubToken) {
+    if (settings.hasGithubToken) {
       fetchReviews();
     }
-  }, [settings.githubToken]);
+  }, [settings.hasGithubToken]);
 
   // Calculate stats
-  const pendingCount = reviews.length;
+  const pendingReviews = reviews.filter(r => r.reviewStatus === 'pending');
+  const pendingCount = pendingReviews.length;
   
   // Reviews waiting more than 3 days
-  const staleReviewsCount = reviews.filter(r => {
+  const staleReviewsCount = pendingReviews.filter(r => {
     const created = new Date(r.requestedDate).getTime();
     const threeDaysAgo = Date.now() - (3 * 24 * 60 * 60 * 1000);
     return created < threeDaysAgo;
   }).length;
 
   const completedCount = history.length;
+  const decisions = countDecisions(history);
 
   // Animation constants
   const containerVariants = {
@@ -256,10 +259,13 @@ export const Dashboard: React.FC = () => {
           <h2 className="text-xs font-bold tracking-wider text-slate-400 uppercase pl-1">Queue Health</h2>
           <div className="ui-card overflow-hidden">
             <DonutChart 
-              passed={completedCount} 
-              failed={staleReviewsCount} 
-              pending={pendingCount} 
-              total={completedCount + staleReviewsCount + pendingCount} 
+              segments={[
+                { label: 'Approved', value: decisions.approve, color: '#10b981' },
+                { label: 'Changes requested', value: decisions.request_changes, color: '#f43f5e' },
+                { label: 'Commented', value: decisions.comment, color: '#94a3b8' },
+                { label: 'Resolved locally', value: decisions.resolved_locally, color: '#6366f1' },
+                { label: 'Pending', value: pendingCount, color: '#fbbf24' },
+              ]}
             />
           </div>
         </motion.div>

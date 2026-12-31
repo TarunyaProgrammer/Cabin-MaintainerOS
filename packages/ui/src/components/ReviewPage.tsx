@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  GitPullRequest, 
   Play, 
   RefreshCw, 
   ExternalLink,
@@ -18,53 +17,54 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { useCabinStore } from '../store';
+import { Markdown } from './Markdown';
+import { errorMessage } from '../lib/errors';
+import { safeExternalUrl } from '../lib/links';
+import { sessionDecision } from '../lib/decisions';
+import { APPROVE_DRAFT, REQUEST_CHANGES_DRAFT, buildReviewDraft } from '../lib/draft';
+import { isSamePullRequest, parseReviewParams, reviewPath, type PullRequestRef } from '../lib/routes';
 
-const renderMarkdown = (text: string) => {
-  if (!text) return null;
-  
-  let html = text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+type DecisionKind = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT' | 'RESOLVE_LOCALLY';
 
-  // Restore details and summary tags
-  html = html
-    .replace(/&lt;details&gt;/g, '<details class="mt-2 bg-zinc-150/40 p-3 rounded-xl border border-zinc-200/50 block">')
-    .replace(/&lt;\/details&gt;/g, '</details>')
-    .replace(/&lt;summary&gt;/g, '<summary class="font-bold cursor-pointer outline-none text-zinc-800 list-none flex items-center gap-1">')
-    .replace(/&lt;\/summary&gt;/g, '</summary>');
-
-  html = html.replace(/```([\s\S]*?)```/g, '<pre class="bg-zinc-50 border border-zinc-200 p-3 rounded-lg overflow-x-auto font-mono text-[10px] my-2 select-text">$1</pre>');
-  html = html.replace(/`([^`]+)`/g, '<code class="bg-zinc-150 px-1 py-0.5 rounded font-mono text-[10px] text-rose-600 select-text">$1</code>');
-  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/^###\s+(.+)$/gm, '<h4 class="text-xs font-bold text-zinc-850 mt-3 mb-1 pl-0.5">$1</h4>');
-  html = html.replace(/^##\s+(.+)$/gm, '<h3 class="text-sm font-bold text-zinc-900 mt-4 mb-2 pl-0.5">$1</h3>');
-  html = html.replace(/^#\s+(.+)$/gm, '<h2 class="text-base font-bold text-zinc-900 mt-5 mb-2 pl-0.5">$1</h2>');
-  html = html.replace(/^\s*-\s+(.+)$/gm, '<li class="ml-4 list-disc pl-1">$1</li>');
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" class="text-brandGreen hover:underline">$1</a>');
-
-  const lines = html.split('\n\n').map(p => {
-    const trimmed = p.trim();
-    if (trimmed.startsWith('<li') || trimmed.startsWith('<pre') || trimmed.startsWith('<h') || trimmed.startsWith('<details') || trimmed.startsWith('</details>')) {
-      return p;
-    }
-    return `<p class="mb-2 leading-relaxed">${p}</p>`;
-  }).join('\n');
-
-  return <div className="markdown-content select-text leading-relaxed text-zinc-700 text-xs" dangerouslySetInnerHTML={{ __html: lines }} />;
+const PageMessage: React.FC<{ title: string; detail?: string | null; onRetry?: () => void }> = ({ title, detail, onRetry }) => {
+  const navigate = useNavigate();
+  return (
+    <div role="alert" className="ui-card p-12 text-center space-y-4 max-w-lg mx-auto">
+      <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto" />
+      <h3 className="text-base font-bold text-zinc-800">{title}</h3>
+      {detail && <p className="text-xs text-zinc-500 leading-relaxed break-words select-text">{detail}</p>}
+      <div className="flex justify-center gap-3">
+        <button onClick={() => navigate('/queue')} className="ui-button-secondary px-5 py-2.5 text-xs font-bold">
+          Back to Queue
+        </button>
+        {onRetry && (
+          <button onClick={onRetry} className="ui-button-primary px-5 py-2.5 text-xs font-bold">
+            Try Again
+          </button>
+        )}
+      </div>
+    </div>
+  );
 };
 
 export const ReviewPage: React.FC = () => {
-  const { prNumber } = useParams<{ prNumber: string }>();
+  const target = parseReviewParams(useParams());
+  if (!target) {
+    return <PageMessage title="Pull request not found" detail="This link does not point to a valid pull request." />;
+  }
+  // The key gives every PR its own drafts and dialogs.
+  return <ReviewWorkspace key={reviewPath(target.owner, target.repo, target.prNumber)} target={target} />;
+};
+
+const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
   const navigate = useNavigate();
-  
-  const { 
-    reviews, 
-    activeReview, 
-    setActiveReviewPR, 
+
+  const {
+    history,
+    activeReview,
     fetchAndSetActivePR,
-    prepareActiveReview, 
-    runAIReview, 
+    prepareActiveReview,
+    runAIReview,
     submitReviewDecision,
     addLabels,
     removeLabel,
@@ -72,7 +72,9 @@ export const ReviewPage: React.FC = () => {
     removeAssignees,
     resetActiveReview,
     sendChatMessage,
-    resolveReviewLocally
+    resolveReviewLocally,
+    loadHistory,
+    openLocalFolder
   } = useCabinStore();
 
   const [chatExpanded, setChatExpanded] = useState(false);
@@ -80,16 +82,19 @@ export const ReviewPage: React.FC = () => {
 
   const [activeLeftTab, setActiveLeftTab] = useState<'checks' | 'discussion' | 'context'>('checks');
   const [commentDraft, setCommentDraft] = useState('');
-  const [showDecisionModal, setShowDecisionModal] = useState<'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT' | 'RESOLVE_LOCALLY' | null>(null);
+  const [showDecisionModal, setShowDecisionModal] = useState<DecisionKind | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [metadataError, setMetadataError] = useState<string | null>(null);
   const [repoLabels, setRepoLabels] = useState<string[]>([]);
   const [repoAssignees, setRepoAssignees] = useState<string[]>([]);
   const [pendingChore, setPendingChore] = useState<'DCO' | 'REBASE' | null>(null);
   const [modalMode, setModalMode] = useState<'write' | 'preview'>('write');
-  const [aiReviewDraft, setAiReviewDraft] = useState('');
 
   const {
-    pullRequest,
+    loadStatus,
+    loadError,
+    pullRequest: loadedPullRequest,
     discussionSummary,
     repositoryContext,
     workerLogs,
@@ -98,11 +103,15 @@ export const ReviewPage: React.FC = () => {
     pipelineRunning,
     pipelineProgress,
     aiRunning,
+    aiError,
     aiLogs,
     chatMessages = [],
     chatLoading = false,
     chatStreamingResponse = ''
   } = activeReview;
+
+  // The store can still hold the previous PR during the first render of a new one.
+  const pullRequest = loadedPullRequest && isSamePullRequest(loadedPullRequest, target) ? loadedPullRequest : null;
 
   const defaultLabels = [
     'bug', 'enhancement', 'documentation', 'duplicate', 'wontfix', 
@@ -117,62 +126,24 @@ export const ReviewPage: React.FC = () => {
   const allLabels = Array.from(new Set([...repoLabels, ...defaultLabels]));
   const allAssignees = Array.from(new Set([...repoAssignees, ...defaultAssignees]));
 
-  const prNum = parseInt(prNumber || '', 10);
+  const loadPullRequest = () => fetchAndSetActivePR(target.owner, target.repo, target.prNumber);
 
-  const [searchParams] = useSearchParams();
-
-  // Load active PR on mount
   useEffect(() => {
-    const owner = searchParams.get('owner');
-    const repo = searchParams.get('repo');
-
-    if (owner && repo) {
-      fetchAndSetActivePR(owner, repo, prNum);
-    } else {
-      const pr = reviews.find(r => r.prNumber === prNum);
-      if (pr) {
-        setActiveReviewPR(pr);
-      } else {
-        // Fallback if accessed directly (demo)
-        const mockPr = {
-          id: `mock-repo/${prNum}`,
-          prNumber: prNum,
-          repositoryId: 'demo/repo',
-          repoName: 'repo',
-          repoOwner: 'demo',
-          title: 'Loading Pull Request details...',
-          author: 'developer',
-          requestedDate: new Date().toISOString(),
-          labels: [],
-          ciStatus: 'unknown' as const,
-          mergeConflictStatus: 'unknown' as const,
-          dcoStatus: 'unknown' as const,
-          lastUpdated: new Date().toISOString(),
-          aiStatus: 'pending' as const,
-          reviewStatus: 'pending' as const,
-          branchName: 'feature',
-          targetBranch: 'main',
-          description: '',
-          assignees: [],
-        };
-        setActiveReviewPR(mockPr);
-      }
-    }
-
-    return () => {
-      resetActiveReview();
-    };
-  }, [prNum]);
+    loadPullRequest();
+    loadHistory();
+    return () => resetActiveReview();
+  }, [target.owner, target.repo, target.prNumber]);
 
   // Automatically prepare local workspace once PR is loaded
   useEffect(() => {
     if (pullRequest && !localPath && !pipelineRunning) {
       prepareActiveReview();
     }
-  }, [pullRequest?.id, localPath, pipelineRunning]);
+    // Only once per PR: a failed preparation is retried by the user, not in a loop.
+  }, [pullRequest?.id]);
 
   useEffect(() => {
-    if (pullRequest && pullRequest.repoOwner && pullRequest.repoName && pullRequest.repoOwner !== 'demo') {
+    if (pullRequest && pullRequest.repoOwner && pullRequest.repoName) {
       window.electronAPI.getRepoLabels(pullRequest.repoOwner, pullRequest.repoName)
         .then(setRepoLabels)
         .catch(console.error);
@@ -189,44 +160,23 @@ export const ReviewPage: React.FC = () => {
     }
   }, [showDecisionModal]);
 
-  // Auto-draft comments based on findings
-  useEffect(() => {
-    if (aiReviewResult) {
-      // Praise the author on the first line and keep it humanised
-      let draft = `Great work on this PR so far! XD\n\nI took a look at the review findings, and here is a quick summary:\n\n${aiReviewResult.summary.replace(/[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]/g, '')}\n\n`;
-      
-      const hasHigh = aiReviewResult.highSeverityFindings.length > 0;
-      const hasMedium = aiReviewResult.mediumSeverityFindings.length > 0;
-      const hasLow = aiReviewResult.lowSeverityFindings.length > 0;
-
-      if (hasHigh) {
-        draft += `Major Changes Needed:\n`;
-        aiReviewResult.highSeverityFindings.forEach((f: any) => {
-          const cleanDesc = f.description.replace(/[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]/g, '');
-          draft += `- **${f.file}${f.line ? `:${f.line}` : ''}**: ${cleanDesc}\n`;
-          if (f.suggestion) {
-            const cleanSug = f.suggestion.replace(/[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]/g, '');
-            draft += `  Suggestion: \`${cleanSug}\`\n`;
-          }
-        });
-        draft += `\n`;
-      }
-
-      if (hasMedium || hasLow) {
-        draft += `Minor Changes / Suggestions:\n`;
-        [...aiReviewResult.mediumSeverityFindings, ...aiReviewResult.lowSeverityFindings].forEach((f: any) => {
-          const cleanDesc = f.description.replace(/[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]/g, '');
-          draft += `- **${f.file}${f.line ? `:${f.line}` : ''}**: ${cleanDesc}\n`;
-        });
-      }
-
-      setAiReviewDraft(draft);
-    }
-  }, [aiReviewResult]);
+  const aiReviewDraft = useMemo(() => (aiReviewResult ? buildReviewDraft(aiReviewResult) : ''), [aiReviewResult]);
 
   if (!pullRequest) {
+    if (loadStatus === 'not_found') {
+      return (
+        <PageMessage
+          title="Pull request not found"
+          detail={`${target.owner}/${target.repo} #${target.prNumber} does not exist, or your token has no access to it.`}
+          onRetry={loadPullRequest}
+        />
+      );
+    }
+    if (loadStatus === 'error') {
+      return <PageMessage title="Could not load the pull request" detail={loadError} onRetry={loadPullRequest} />;
+    }
     return (
-      <div className="flex h-64 items-center justify-center text-sm text-slate-500">
+      <div role="status" className="flex h-64 items-center justify-center text-sm text-slate-500">
         Loading workspace...
       </div>
     );
@@ -265,9 +215,23 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
     await sendChatMessage(question, contextStr);
   };
 
+  const openDecision = (kind: DecisionKind, draft: string, chore: 'DCO' | 'REBASE' | null = null) => {
+    setCommentDraft(draft);
+    setPendingChore(chore);
+    setDecisionError(null);
+    setShowDecisionModal(kind);
+  };
+
+  const closeDecision = () => {
+    setShowDecisionModal(null);
+    setPendingChore(null);
+    setDecisionError(null);
+  };
+
   const handleDecisionSubmit = async () => {
-    if (!showDecisionModal) return;
+    if (!showDecisionModal || submitting) return;
     setSubmitting(true);
+    setDecisionError(null);
     try {
       if (showDecisionModal === 'RESOLVE_LOCALLY') {
         await resolveReviewLocally(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, commentDraft);
@@ -278,16 +242,22 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
         } else if (pendingChore === 'REBASE') {
           localStorage.setItem(`cabin:rebase-requested:${pullRequest.id}`, 'true');
         }
-        
-        // Save decision in localStorage
-        const decisionType = showDecisionModal === 'APPROVE' ? 'approve' : showDecisionModal === 'REQUEST_CHANGES' ? 'request_changes' : 'comment';
-        localStorage.setItem(`cabin:decision:${decisionType}:${pullRequest.id}`, 'true');
       }
+      closeDecision();
+    } catch (err) {
+      setDecisionError(errorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-      setShowDecisionModal(null);
-      setPendingChore(null);
-    } catch {}
-    setSubmitting(false);
+  const changeMetadata = async (change: Promise<void>) => {
+    setMetadataError(null);
+    try {
+      await change;
+    } catch (err) {
+      setMetadataError(errorMessage(err));
+    }
   };
 
   return (
@@ -336,7 +306,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
           
           {localPath && (
             <button 
-              onClick={() => window.electronAPI.openLocalFolder(localPath)}
+              onClick={() => openLocalFolder(pullRequest.repoOwner, pullRequest.repoName)}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold bg-white border border-appBorder hover:bg-zinc-50 transition-colors text-zinc-600 shadow-sm"
             >
               <FolderOpen className="h-3.5 w-3.5" />
@@ -383,7 +353,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     <span className="text-zinc-500">Mergeability (Conflicts)</span>
                     <span className="flex items-center gap-1.5 text-zinc-700 uppercase font-semibold">
                       {renderStatusIcon(pullRequest.mergeConflictStatus)}
-                      {pullRequest.mergeConflictStatus === 'passed' ? 'Mergeable' : 'Conflict'}
+                      {{ passed: 'Mergeable', failed: 'Conflict', pending: 'Checking', unknown: 'Unknown' }[pullRequest.mergeConflictStatus]}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
@@ -432,9 +402,9 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                   {detail.conclusion !== 'no conclusion' ? detail.conclusion : detail.status}
                                 </span>
                                 
-                                {detail.url && (
+                                {safeExternalUrl(detail.url) && (
                                   <button 
-                                    onClick={() => window.electronAPI.openExternal(detail.url)}
+                                    onClick={() => window.electronAPI.openExternal(safeExternalUrl(detail.url)!)}
                                     className="text-zinc-400 hover:text-zinc-700 transition-colors p-1"
                                     title="View Log Details"
                                   >
@@ -474,7 +444,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                 {discussionSummary ? (
                   <div className="space-y-4 text-xs text-zinc-700 select-text">
                     <div className="bg-zinc-50 border border-zinc-200/50 p-4 rounded-2xl">
-                      {renderMarkdown(discussionSummary.summary)}
+                      <Markdown>{discussionSummary.summary}</Markdown>
                     </div>
                     
                     {/* Reviewers decisions */}
@@ -515,7 +485,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                 </div>
                                 {rev.body && (
                                   <div className="p-4 text-xs text-zinc-700 leading-relaxed font-normal max-h-[150px] overflow-y-auto">
-                                    {renderMarkdown(rev.body)}
+                                    <Markdown>{rev.body}</Markdown>
                                   </div>
                                 )}
                               </div>
@@ -545,7 +515,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                   </span>
                                 </div>
                                 <div className="p-4 text-xs text-zinc-700 leading-relaxed font-normal max-h-[350px] overflow-y-auto">
-                                  {renderMarkdown(content)}
+                                  <Markdown>{content}</Markdown>
                                 </div>
                               </li>
                             );
@@ -575,7 +545,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                   </span>
                                 </div>
                                 <div className="p-4 text-xs text-zinc-700 leading-relaxed font-normal max-h-[250px] overflow-y-auto">
-                                  {renderMarkdown(cleanContent)}
+                                  <Markdown>{cleanContent}</Markdown>
                                 </div>
                               </li>
                             );
@@ -604,7 +574,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                       <span className="text-slate-400 uppercase font-mono tracking-wide">PR Description:</span>
                       {pullRequest.description ? (
                         <div className="mt-2 bg-white p-3.5 border border-zinc-200 rounded-xl max-h-[350px] overflow-y-auto">
-                          {renderMarkdown(pullRequest.description)}
+                          <Markdown>{pullRequest.description}</Markdown>
                         </div>
                       ) : (
                         <p className="mt-1 text-xs text-zinc-400 italic font-medium">No description provided for this pull request.</p>
@@ -692,6 +662,11 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               <div className="h-full flex flex-col justify-center items-center space-y-4 max-w-sm mx-auto text-center py-12">
                 <AlertTriangle className="h-10 w-10 text-amber-500" />
                 <p className="text-xs font-bold text-zinc-800">Local workspace not prepared</p>
+                {pipelineProgress?.status === 'failed' && (
+                  <p role="alert" className="text-[11px] text-rose-700 leading-relaxed break-words select-text">
+                    Preparation failed: {pipelineProgress.stepName}
+                  </p>
+                )}
                 <p className="text-[11px] text-zinc-500 leading-relaxed">
                   Before we can analyze the code, we must fetch the branch and run our diagnostic checks.
                 </p>
@@ -716,7 +691,10 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                 {!aiReviewResult ? (
                   <div className="h-full flex flex-col justify-center items-center py-16 space-y-4 text-center">
                     <Cpu className="h-10 w-10 text-indigo-500" />
-                    <p className="text-xs font-bold text-zinc-800">AI review pending</p>
+                    <p className="text-xs font-bold text-zinc-800">{aiError ? 'AI review failed' : 'AI review pending'}</p>
+                    {aiError && (
+                      <p role="alert" className="text-[11px] text-rose-700 leading-relaxed max-w-sm break-words select-text">{aiError}</p>
+                    )}
                     <p className="text-[11px] text-zinc-500 leading-relaxed">
                       Run the Antigravity CLI to scan files and generate structured findings.
                     </p>
@@ -739,7 +717,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     <div className="space-y-2">
                       <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Analysis Summary</h4>
                       <div className="bg-zinc-50 border border-zinc-200/50 p-4 rounded-2xl">
-                        {renderMarkdown(aiReviewResult.summary)}
+                        <Markdown>{aiReviewResult.summary}</Markdown>
                       </div>
                     </div>
 
@@ -761,7 +739,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                 <span className="bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md font-mono text-[9px]">{f.file}{f.line ? `:${f.line}` : ''}</span>
                               </div>
                               <div className="text-xs text-zinc-800 leading-relaxed">
-                                {renderMarkdown(f.description)}
+                                <Markdown>{f.description}</Markdown>
                               </div>
                               {f.codeSnippet && (
                                 <pre className="text-[10px] bg-zinc-50 p-3 border border-zinc-200 rounded-xl font-mono text-zinc-600 overflow-x-auto">
@@ -779,7 +757,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                 <span className="bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-mono text-[9px]">{f.file}{f.line ? `:${f.line}` : ''}</span>
                               </div>
                               <div className="text-xs text-zinc-800 leading-relaxed">
-                                {renderMarkdown(f.description)}
+                                <Markdown>{f.description}</Markdown>
                               </div>
                             </div>
                           ))}
@@ -792,7 +770,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                 <span className="bg-zinc-100 border border-zinc-200 px-2 py-0.5 rounded-md font-mono text-[9px]">{f.file}{f.line ? `:${f.line}` : ''}</span>
                               </div>
                               <div className="text-xs text-zinc-800 leading-relaxed">
-                                {renderMarkdown(f.description)}
+                                <Markdown>{f.description}</Markdown>
                               </div>
                             </div>
                           ))}
@@ -847,7 +825,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                                 : 'bg-white border border-zinc-200 text-zinc-700 font-normal shadow-sm'
                             }`}
                           >
-                            {renderMarkdown(msg.content)}
+                            <Markdown>{msg.content}</Markdown>
                           </div>
                         </div>
                       ))
@@ -860,7 +838,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                           Antigravity (typing)
                         </span>
                         <div className="p-2.5 rounded-2xl text-xs max-w-[85%] leading-relaxed bg-white border border-zinc-200 text-zinc-700 font-normal shadow-sm">
-                          {renderMarkdown(chatStreamingResponse)}
+                          <Markdown>{chatStreamingResponse}</Markdown>
                         </div>
                       </div>
                     )}
@@ -911,9 +889,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     <button
                       disabled={pullRequest.dcoStatus === 'passed'}
                       onClick={() => {
-                        setCommentDraft('Please sign off your commits using standard developer certificate of origin format (DCO).\n\nUse: `git commit -s --amend` to sign your commits.');
-                        setPendingChore('DCO');
-                        setShowDecisionModal('COMMENT');
+                        openDecision('COMMENT', 'Please sign off your commits using standard developer certificate of origin format (DCO).\n\nUse: `git commit -s --amend` to sign your commits.', 'DCO');
                       }}
                       className="w-full text-left bg-zinc-50 border border-zinc-200 hover:border-zinc-300 p-4 rounded-2xl text-xs transition-all duration-200 disabled:opacity-40"
                     >
@@ -934,11 +910,9 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
 
                   <div>
                     <button
-                      disabled={pullRequest.mergeConflictStatus === 'passed'}
+                      disabled={pullRequest.mergeConflictStatus !== 'failed'}
                       onClick={() => {
-                        setCommentDraft('This branch has merge conflicts. Please rebase onto the latest main branch and push.');
-                        setPendingChore('REBASE');
-                        setShowDecisionModal('COMMENT');
+                        openDecision('COMMENT', 'This branch has merge conflicts. Please rebase onto the latest main branch and push.', 'REBASE');
                       }}
                       className="w-full text-left bg-zinc-50 border border-zinc-200 hover:border-zinc-300 p-4 rounded-2xl text-xs transition-all duration-200 disabled:opacity-40"
                     >
@@ -964,16 +938,22 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
           {/* Labels & Assignees Widget */}
           <div className="space-y-4 border-t border-zinc-200 pt-4 mt-5">
             <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Labels & Assignees</h3>
+            {metadataError && (
+              <p role="alert" className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 break-words select-text">
+                Not changed: {metadataError}
+              </p>
+            )}
             
             {/* Labels */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px] text-zinc-500 font-semibold pl-1">
                 <span>LABELS</span>
                 <select
+                  aria-label="Add label"
                   value=""
                   onChange={(e) => {
                     if (e.target.value) {
-                      addLabels([e.target.value]);
+                      changeMetadata(addLabels([e.target.value]));
                     }
                   }}
                   className="text-[10px] text-brandGreen font-bold bg-transparent outline-none border-none cursor-pointer max-w-[120px]"
@@ -998,7 +978,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     >
                       {label}
                       <button 
-                        onClick={() => removeLabel(label)}
+                        onClick={() => changeMetadata(removeLabel(label))}
                         className="text-[10px] text-slate-400 hover:text-slate-600 font-bold ml-0.5"
                         title="Remove label"
                       >
@@ -1015,10 +995,11 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               <div className="flex items-center justify-between text-[11px] text-zinc-500 font-semibold pl-1">
                 <span>ASSIGNEES</span>
                 <select
+                  aria-label="Assign user"
                   value=""
                   onChange={(e) => {
                     if (e.target.value) {
-                      addAssignees([e.target.value]);
+                      changeMetadata(addAssignees([e.target.value]));
                     }
                   }}
                   className="text-[10px] text-brandGreen font-bold bg-transparent outline-none border-none cursor-pointer max-w-[120px]"
@@ -1046,7 +1027,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     >
                       @{user}
                       <button 
-                        onClick={() => removeAssignees([user])}
+                        onClick={() => changeMetadata(removeAssignees([user]))}
                         className="text-[10px] text-brandGreen hover:text-brandGreenHover font-bold ml-0.5"
                         title="Remove assignee"
                       >
@@ -1063,20 +1044,19 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
             <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Review Decision</h3>
             
             {(() => {
-              const pastDecisions = (pullRequest as any).pastDecisions || [];
-              const isApproved = pastDecisions.includes('approve') || localStorage.getItem(`cabin:decision:approve:${pullRequest.id}`) === 'true';
-              const isChangesRequested = pastDecisions.includes('request_changes') || localStorage.getItem(`cabin:decision:request_changes:${pullRequest.id}`) === 'true';
-              const isCommented = pastDecisions.includes('comment') || localStorage.getItem(`cabin:decision:comment:${pullRequest.id}`) === 'true';
+              // History is written only after GitHub accepted the review.
+              const pastDecisions = history.filter((h) => isSamePullRequest(h, target)).map(sessionDecision);
+              const isApproved = pastDecisions.includes('approve');
+              const isChangesRequested = pastDecisions.includes('request_changes');
+              const isCommented = pastDecisions.includes('comment');
+              const isResolvedLocally = pastDecisions.includes('resolved_locally');
               return (
                 <>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         disabled={!localPath || pipelineRunning}
-                        onClick={() => {
-                          setCommentDraft(`Great work on this PR! LGTM! XD`);
-                          setShowDecisionModal('APPROVE');
-                        }}
+                        onClick={() => openDecision('APPROVE', APPROVE_DRAFT)}
                         className="ui-button-emerald flex-1 py-2.5 text-xs font-bold disabled:opacity-30"
                       >
                         Approve PR
@@ -1097,10 +1077,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     <div className="flex items-center justify-between gap-2">
                       <button
                         disabled={!localPath || pipelineRunning}
-                        onClick={() => {
-                          setCommentDraft(aiReviewDraft || `Great work on this PR so far! XD\n\nThere are a few issues that need to be resolved. Please review the findings.`);
-                          setShowDecisionModal('REQUEST_CHANGES');
-                        }}
+                        onClick={() => openDecision('REQUEST_CHANGES', aiReviewDraft || REQUEST_CHANGES_DRAFT)}
                         className="ui-button-rose flex-1 py-2.5 text-xs font-bold disabled:opacity-30"
                       >
                         Request Changes
@@ -1121,10 +1098,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     <div className="flex items-center justify-between gap-2">
                       <button
                         disabled={!localPath || pipelineRunning}
-                        onClick={() => {
-                          setCommentDraft('');
-                          setShowDecisionModal('COMMENT');
-                        }}
+                        onClick={() => openDecision('COMMENT', '')}
                         className="ui-button-secondary flex-1 py-2.5 text-xs font-bold disabled:opacity-30"
                       >
                         Submit Comment
@@ -1145,14 +1119,17 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                     <div className="flex items-center justify-between gap-2">
                       <button
                         disabled={pipelineRunning}
-                        onClick={() => {
-                          setCommentDraft('');
-                          setShowDecisionModal('RESOLVE_LOCALLY');
-                        }}
+                        onClick={() => openDecision('RESOLVE_LOCALLY', '')}
                         className="ui-button-secondary bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700 flex-1 py-2.5 text-xs font-bold"
                       >
                         Mark Completed Locally
                       </button>
+                      {isResolvedLocally && (
+                        <span className="flex items-center gap-1 text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-2 rounded-lg border border-indigo-100 animate-fadeIn shrink-0">
+                          <CheckCircle2 className="h-3 w-3" />
+                          <span>Resolved</span>
+                        </span>
+                      )}
                     </div>
                     <p className="text-[9px] text-zinc-500 px-1 leading-normal">
                       Saves to local History and removes this PR from your queue without calling GitHub API.
@@ -1173,17 +1150,21 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               initial={{ scale: 0.93, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.93, opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="decision-title"
               className="ui-card w-[755px] max-h-[85vh] p-6 flex flex-col space-y-4"
             >
               <div className="flex justify-between items-center select-none pb-2 border-b border-zinc-200">
-                <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-2">
+                <span id="decision-title" className="text-xs font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-2">
                   <MessageSquare className="h-4 w-4 text-indigo-500" />
                   {showDecisionModal === 'APPROVE' ? 'Confirm Approval' :
                    showDecisionModal === 'REQUEST_CHANGES' ? 'Confirm Request Changes' :
                    showDecisionModal === 'RESOLVE_LOCALLY' ? 'Resolve Review Locally' : 'Confirm Comment'}
                 </span>
                 <button 
-                  onClick={() => setShowDecisionModal(null)}
+                  disabled={submitting}
+                  onClick={closeDecision}
                   className="text-slate-400 hover:text-slate-700 text-xs transition-colors"
                 >
                   Cancel
@@ -1192,7 +1173,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
 
               <div className="space-y-2 flex-1 flex flex-col min-h-0 select-none">
                 <div className="flex justify-between items-center pb-1">
-                  <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider pl-1">
+                  <label htmlFor="comment-draft" className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider pl-1">
                     Comment Draft (Markdown)
                   </label>
                   <div className="flex bg-zinc-100 p-0.5 rounded-lg border border-zinc-200 text-[10px] font-semibold">
@@ -1219,6 +1200,8 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
 
                 {modalMode === 'write' ? (
                   <textarea
+                    id="comment-draft"
+                    disabled={submitting}
                     value={commentDraft}
                     onChange={(e) => setCommentDraft(e.target.value)}
                     className="ui-input w-full p-4 text-xs font-mono text-zinc-700 focus:outline-none leading-relaxed select-text flex-1 min-h-[300px] focus:border-zinc-300"
@@ -1226,14 +1209,21 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                   />
                 ) : (
                   <div className="ui-input w-full p-4 text-xs text-zinc-700 bg-white border border-zinc-200 rounded-xl overflow-y-auto leading-relaxed select-text flex-1 min-h-[300px] max-h-[350px]">
-                    {renderMarkdown(commentDraft) || <span className="text-zinc-400 italic">Nothing to preview.</span>}
+                    {commentDraft ? <Markdown>{commentDraft}</Markdown> : <span className="text-zinc-400 italic">Nothing to preview.</span>}
                   </div>
                 )}
               </div>
 
+              {decisionError && (
+                <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 break-words select-text">
+                  Not submitted: {decisionError}
+                </p>
+              )}
+
               <div className="flex items-center gap-3 border-t border-zinc-200 pt-3 justify-end select-none">
                 <button
-                  onClick={() => setShowDecisionModal(null)}
+                  disabled={submitting}
+                  onClick={closeDecision}
                   className="ui-button-secondary px-4 py-2.5 text-xs font-bold"
                 >
                   Cancel

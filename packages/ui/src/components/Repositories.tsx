@@ -13,16 +13,13 @@ export const Repositories: React.FC = () => {
   const { 
     repositories, 
     loadRepositories, 
-    deleteRepository 
+    deleteRepository,
+    openLocalFolder
   } = useCabinStore();
 
   useEffect(() => {
     loadRepositories();
   }, []);
-
-  const openLocalFolder = (localPath: string) => {
-    window.electronAPI.openLocalFolder(localPath);
-  };
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -88,7 +85,7 @@ export const Repositories: React.FC = () => {
                 
                 <div className="flex items-center gap-1">
                   <button 
-                    onClick={() => openLocalFolder(repo.localPath)}
+                    onClick={() => openLocalFolder(repo.owner, repo.name)}
                     className="p-1.5 hover:text-zinc-850 rounded hover:bg-zinc-50 transition-colors"
                     title="Open on Disk"
                   >

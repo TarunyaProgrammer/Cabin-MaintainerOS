@@ -6,18 +6,27 @@ import {
   Database, 
   History as HistoryIcon, 
   Settings as SettingsIcon,
-  AlertCircle
+  AlertCircle,
+  X
 } from 'lucide-react';
 import { useCabinStore } from '../store';
 
 export const Layout: React.FC = () => {
-  const { settings, error } = useCabinStore();
+  const { settings, error, dismissError } = useCabinStore();
 
   React.useEffect(() => {
-    const unsubscribe = window.electronAPI.onPendingReviewsUpdated((prs) => {
-      useCabinStore.setState({ reviews: prs });
+    const offUpdated = window.electronAPI.onPendingReviewsUpdated((prs) => {
+      useCabinStore.setState((state) =>
+        state.errorSource === 'sync' ? { reviews: prs, error: null, errorSource: null } : { reviews: prs }
+      );
     });
-    return () => unsubscribe();
+    const offError = window.electronAPI.onSyncError((message) => {
+      useCabinStore.setState({ error: message, errorSource: 'sync' });
+    });
+    return () => {
+      offUpdated();
+      offError();
+    };
   }, []);
 
   const navigation = [
@@ -61,8 +70,8 @@ export const Layout: React.FC = () => {
         {/* Footer info */}
         <div className="p-5 border-t border-appBorder flex flex-col gap-1.5 bg-slate-50/50">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-            <div className={`h-2.5 w-2.5 rounded-full ${settings.githubToken ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]' : 'bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.3)]'}`} />
-            <span>{settings.githubToken ? 'GitHub Connected' : 'Missing Token'}</span>
+            <div className={`h-2.5 w-2.5 rounded-full ${settings.hasGithubToken ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]' : 'bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.3)]'}`} />
+            <span>{settings.hasGithubToken ? 'GitHub Connected' : 'Missing Token'}</span>
           </div>
           <span className="text-[9px] text-slate-400 font-mono overflow-hidden text-ellipsis whitespace-nowrap">
             {settings.workspacePath || 'No workspace'}
@@ -74,9 +83,17 @@ export const Layout: React.FC = () => {
       <main className="flex-1 flex flex-col overflow-hidden relative">
         {/* Error Banner */}
         {error && (
-          <div className="bg-red-50 border-b border-red-100 px-6 py-2.5 flex items-center gap-2.5 text-xs text-red-700 select-text">
+          <div role="alert" className="bg-red-50 border-b border-red-100 px-6 py-2.5 flex items-center gap-2.5 text-xs text-red-700 select-text">
             <AlertCircle className="h-4.5 w-4.5 text-red-500 shrink-0" />
-            <span>{error}</span>
+            <span className="flex-1 min-w-0 break-words">{error}</span>
+            <button
+              type="button"
+              onClick={dismissError}
+              aria-label="Dismiss error"
+              className="p-1 rounded hover:bg-red-100 transition-colors shrink-0"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
         

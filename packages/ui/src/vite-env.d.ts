@@ -1,8 +1,8 @@
-import { Settings, Repository, ReviewSession } from '@cabin/shared';
+import { PublicSettings, SettingsUpdate, Repository, ReviewSession, ReviewResult } from '@cabin/shared';
 
 export interface ElectronAPI {
-  getSettings: () => Promise<Settings>;
-  saveSettings: (settings: Partial<Settings>) => Promise<void>;
+  getSettings: () => Promise<PublicSettings>;
+  saveSettings: (update: SettingsUpdate) => Promise<void>;
   getRepositories: () => Promise<Repository[]>;
   saveRepository: (repo: Repository) => Promise<void>;
   deleteRepository: (id: string) => Promise<void>;
@@ -10,22 +10,23 @@ export interface ElectronAPI {
   fetchPendingReviews: (force?: boolean) => Promise<any[]>;
   prepareReview: (
     owner: string,
-    repoName: string,
+    repo: string,
     prNumber: number,
-    branchName: string,
     targetBranch: string
   ) => Promise<any>;
   runAIReview: (
-    prId: string,
-    repoPath: string,
-    prNumber: number
-  ) => Promise<any>;
+    owner: string,
+    repo: string,
+    prNumber: number,
+    targetBranch: string
+  ) => Promise<ReviewResult>;
   submitDecision: (
     owner: string,
     repo: string,
     prNumber: number,
     action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
-    commentText: string
+    comment: string,
+    reviewResult: ReviewResult | null
   ) => Promise<void>;
   addLabels: (owner: string, repo: string, prNumber: number, labels: string[]) => Promise<void>;
   removeLabel: (owner: string, repo: string, prNumber: number, labelName: string) => Promise<void>;
@@ -35,12 +36,13 @@ export interface ElectronAPI {
   getRepoLabels: (owner: string, repo: string) => Promise<string[]>;
   getRepoAssignees: (owner: string, repo: string) => Promise<string[]>;
   openExternal: (url: string) => Promise<void>;
-  openLocalFolder: (localPath: string) => Promise<void>;
+  openLocalFolder: (owner: string, repo: string) => Promise<void>;
   playBeep: () => Promise<void>;
   onReviewProgress: (callback: (data: { stepName: string; progress: number; status: string }) => void) => () => void;
   onReviewLog: (callback: (data: string) => void) => () => void;
   onPendingReviewsUpdated: (callback: (prs: any[]) => void) => () => void;
-  askAntigravity: (repoPath: string, prNumber: number, question: string, context: string) => Promise<string>;
+  onSyncError: (callback: (message: string) => void) => () => void;
+  askAntigravity: (owner: string, repo: string, prNumber: number, question: string, context: string) => Promise<string>;
   onAntigravityChatResponse: (callback: (data: string) => void) => () => void;
   resolveReviewLocally: (owner: string, repo: string, prNumber: number, commentText: string) => Promise<void>;
 }
