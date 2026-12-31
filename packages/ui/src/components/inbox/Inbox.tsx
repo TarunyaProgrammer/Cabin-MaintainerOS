@@ -19,9 +19,13 @@ import {
   relativeAge,
   repositoriesOf,
   repositoryName,
+  toReviewRequest,
 } from '../../lib/inbox';
 import { isStarred } from '../../lib/repos';
 import { hasFilters } from '../../lib/views';
+import { ReviewAllMenu } from '../review-jobs/ReviewAllMenu';
+import { SelectionBar } from '../review-jobs/SelectionBar';
+import { useReviewSelection } from '../review-jobs/useReviewSelection';
 import { EmptyState } from '../ui/EmptyState';
 import { ApproveCiDialog } from './ApproveCiDialog';
 import { BatchHeader } from './BatchHeader';
@@ -87,13 +91,19 @@ export const Inbox: React.FC = () => {
     const matching = new Set(filterItems(snoozed.map((entry) => entry.item), filters));
     return snoozed.filter((entry) => matching.has(entry.item));
   }, [snoozed, filters]);
-  const visibleKeys = useMemo(
-    () =>
-      sections
-        .filter((section) => isSectionOpen({ openSections }, section.action))
-        .flatMap((section) => section.items.map(itemKey)),
+  const visibleItems = useMemo(
+    () => sections.filter((section) => isSectionOpen({ openSections }, section.action)).flatMap((section) => section.items),
     [sections, openSections]
   );
+  const visibleKeys = useMemo(() => visibleItems.map(itemKey), [visibleItems]);
+  const reviewable = useMemo(
+    () =>
+      visibleItems
+        .filter((item) => !isBatchMergeable(item))
+        .map((item) => ({ key: itemKey(item), request: toReviewRequest(item) })),
+    [visibleItems]
+  );
+  const selection = useReviewSelection(reviewable);
   const repositories = useMemo(() => repositoriesOf(items), [items]);
   const needsYou = actionable.length;
   const filtered = hasFilters(filters);
@@ -184,6 +194,7 @@ export const Inbox: React.FC = () => {
         result={results[key]}
         finished={isFinished(key)}
         checkbox={checkbox}
+        selection={checkbox ? undefined : selection.forRow(key)}
         onSelect={() => store.select(key)}
         onApprove={() => setDialog({ kind: 'approve', item })}
         onMerge={() => setDialog({ kind: 'merge', items: [item] })}
@@ -307,18 +318,21 @@ export const Inbox: React.FC = () => {
           const Chevron = open ? ChevronDown : ChevronRight;
           return (
             <section key={action} aria-labelledby={`inbox-${action}`}>
-              <h2 id={`inbox-${action}`} className="mb-2">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => store.toggleSection(action)}
-                  className="ui-focus ui-section-title flex items-center gap-2 rounded-lg"
-                >
-                  <Chevron className="h-4 w-4" strokeWidth={1.4} aria-hidden />
-                  {SECTION_TITLES[action]}
-                  <span className="text-[13px] tabular-nums text-zinc-600">{sectionItems.length}</span>
-                </button>
-              </h2>
+              <div className="mb-2 flex items-center gap-1.5">
+                <h2 id={`inbox-${action}`}>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => store.toggleSection(action)}
+                    className="ui-focus ui-section-title flex items-center gap-2 rounded-lg"
+                  >
+                    <Chevron className="h-4 w-4" strokeWidth={1.4} aria-hidden />
+                    {SECTION_TITLES[action]}
+                    <span className="text-[13px] tabular-nums text-zinc-600">{sectionItems.length}</span>
+                  </button>
+                </h2>
+                {action === 'review' && open && <ReviewAllMenu items={sectionItems} />}
+              </div>
               {open && (
                 <ul className="ui-panel overflow-hidden divide-y divide-zinc-200">
                   {sectionItems.filter((item) => !isBatchMergeable(item)).map((item) => row(item))}
@@ -394,6 +408,8 @@ export const Inbox: React.FC = () => {
       </p>
 
       {content()}
+
+      <SelectionBar requests={selection.requests} onClear={selection.clear} />
 
       {dialog?.kind === 'approve' && (
         <ApproveCiDialog

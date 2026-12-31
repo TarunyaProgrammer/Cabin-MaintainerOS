@@ -1,57 +1,69 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useLocation, useParams, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Play, 
-  RefreshCw, 
-  ExternalLink,
-  FolderOpen,
-  CheckCircle,
-  XCircle,
-  HelpCircle,
-  AlertTriangle,
-  ArrowLeft,
-  MessageSquare,
-  Clock,
-  CheckCircle2
-} from 'lucide-react';
-import { useCabinStore } from '../store';
-import { Markdown } from './Markdown';
-import { errorMessage } from '../lib/errors';
-import { safeExternalUrl } from '../lib/links';
-import { sessionDecision } from '../lib/decisions';
-import { APPROVE_DRAFT, REQUEST_CHANGES_DRAFT, buildDraftForView } from '../lib/draft';
-import { useAiStore } from '../ai-store';
-import { pullKey, resolveView, reviewForDecision, type AiRuns, type AiView } from '../lib/ai';
-import { AiReviewPanel } from './ai/AiReviewPanel';
-import { ChatPanel } from './ai/ChatPanel';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle, ArrowRight } from 'lucide-react';
+import type { AiToolId, PullRequest } from '@cabin/shared';
+import { useNow } from '../hooks';
+import { finishedReviews, itemRef, resolveView, reviewForDecision, runsFor, type AiView } from '../lib/ai';
+import { checkRuns, stepError } from '../lib/checks';
+import { allFindings, compareFindings } from '../lib/compare';
+import { readDiscussion } from '../lib/discussion';
+import { APPROVE_DRAFT, buildDraftForView, REQUEST_CHANGES_DRAFT } from '../lib/draft';
+import { openOnGitHub } from '../lib/github';
+import { itemKey } from '../lib/inbox';
+import { isActive, markOutdated, roundEntries, type RoundEntry } from '../lib/review-jobs';
 import { isSamePullRequest, parseReviewParams, reviewBackPath, reviewPath, type PullRequestRef } from '../lib/routes';
+import { useReviewJobsStore } from '../review-jobs-store';
+import { useCabinStore } from '../store';
+import { ChecksTab } from './review/ChecksTab';
+import { choresFor, rememberChore, type ChoreKind } from './review/chores';
+import { DecisionDialog, type DecisionKind } from './review/DecisionDialog';
+import { DescriptionTab } from './review/DescriptionTab';
+import { DiscussionTab } from './review/DiscussionTab';
+import { FindingsTab } from './review/FindingsTab';
+import { ReviewHeader, type MenuEntry } from './review/ReviewHeader';
+import { RunReview } from './review/RunReview';
+import { SideColumn } from './review/SideColumn';
+import { EmptyState } from './ui/EmptyState';
 
-const NO_RUNS: AiRuns = {};
+const TABS = { findings: 'Findings', description: 'Description', discussion: 'Discussion', checks: 'Checks' };
+type Tab = keyof typeof TABS;
+const TAB_IDS = Object.keys(TABS) as Tab[];
 
-type DecisionKind = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT' | 'RESOLVE_LOCALLY';
+const SENT: Record<DecisionKind, string> = {
+  APPROVE: 'Approved on GitHub.',
+  REQUEST_CHANGES: 'Changes requested on GitHub.',
+  COMMENT: 'Comment posted on GitHub.',
+  RESOLVE_LOCALLY: 'Resolved locally and moved to your history.',
+};
 
 const PageMessage: React.FC<{ title: string; detail?: string | null; onRetry?: () => void }> = ({ title, detail, onRetry }) => {
   const navigate = useNavigate();
   const backPath = reviewBackPath(useLocation().state);
   return (
-    <div role="alert" className="ui-card p-12 text-center space-y-4 max-w-lg mx-auto">
-      <AlertTriangle className="h-10 w-10 text-amber-500 mx-auto" />
-      <h3 className="text-base font-bold text-zinc-800">{title}</h3>
-      {detail && <p className="text-xs text-zinc-500 leading-relaxed break-words select-text">{detail}</p>}
-      <div className="flex justify-center gap-3">
-        <button onClick={() => navigate(backPath)} className="ui-button-secondary">
-          Go Back
+    <EmptyState role="alert" icon={AlertTriangle} title={title} detail={detail}>
+      <button type="button" onClick={() => navigate(backPath)} className="ui-button-secondary">
+        Go back
+      </button>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="ui-button-primary">
+          Try again
         </button>
-        {onRetry && (
-          <button onClick={onRetry} className="ui-button-primary">
-            Try Again
-          </button>
-        )}
-      </div>
-    </div>
+      )}
+    </EmptyState>
   );
 };
+
+const Loading: React.FC = () => (
+  <div role="status" className="space-y-6 pt-3">
+    <span className="sr-only">Loading the pull request…</span>
+    <div className="ui-skeleton h-5 w-1/2" aria-hidden />
+    <div className="ui-panel space-y-5 p-6" aria-hidden>
+      {[60, 82, 74, 40].map((width) => (
+        <div key={width} className="ui-skeleton h-4" style={{ width: `${width}%` }} />
+      ))}
+    </div>
+  </div>
+);
 
 export const ReviewPage: React.FC = () => {
   const target = parseReviewParams(useParams());
@@ -59,973 +71,261 @@ export const ReviewPage: React.FC = () => {
     return <PageMessage title="Pull request not found" detail="This link does not point to a valid pull request." />;
   }
   // The key gives every PR its own drafts and dialogs.
-  return <ReviewWorkspace key={reviewPath(target.owner, target.repo, target.prNumber)} target={target} />;
+  return <ReviewLoader key={reviewPath(target.owner, target.repo, target.prNumber)} target={target} />;
 };
 
-const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
-  const navigate = useNavigate();
-  const backPath = reviewBackPath(useLocation().state);
+const ReviewLoader: React.FC<{ target: PullRequestRef }> = ({ target }) => {
+  const { fetchAndSetActivePR, resetActiveReview, loadHistory } = useCabinStore.getState();
+  const { loadStatus, loadError, pullRequest } = useCabinStore((state) => state.activeReview);
+  const load = () => fetchAndSetActivePR(target.owner, target.repo, target.prNumber);
 
-  const {
-    settings,
-    loadSettings,
-    history,
-    activeReview,
-    fetchAndSetActivePR,
-    prepareActiveReview,
-    submitReviewDecision,
-    addLabels,
-    removeLabel,
-    addAssignees,
-    removeAssignees,
-    resetActiveReview,
-    resolveReviewLocally,
-    loadHistory,
-    openLocalFolder
-  } = useCabinStore();
-
-  const aiRuns = useAiStore((state) => state.runs[pullKey(target)]) ?? NO_RUNS;
-  const [chosenView, setChosenView] = useState<AiView | null>(null);
-  const aiView = resolveView(chosenView, aiRuns, settings.aiTool);
-
-  const [activeLeftTab, setActiveLeftTab] = useState<'checks' | 'discussion' | 'context'>('checks');
-  const [commentDraft, setCommentDraft] = useState('');
-  const [showDecisionModal, setShowDecisionModal] = useState<DecisionKind | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [decisionError, setDecisionError] = useState<string | null>(null);
-  const [metadataError, setMetadataError] = useState<string | null>(null);
-  const [repoLabels, setRepoLabels] = useState<string[]>([]);
-  const [repoAssignees, setRepoAssignees] = useState<string[]>([]);
-  const [pendingChore, setPendingChore] = useState<'DCO' | 'REBASE' | null>(null);
-  const [modalMode, setModalMode] = useState<'write' | 'preview'>('write');
-
-  const {
-    loadStatus,
-    loadError,
-    pullRequest: loadedPullRequest,
-    discussionSummary,
-    repositoryContext,
-    workerLogs,
-    localPath,
-    pipelineRunning,
-    pipelineProgress
-  } = activeReview;
+  useEffect(() => {
+    void load();
+    void loadHistory();
+    return resetActiveReview;
+  }, []);
 
   // The store can still hold the previous PR during the first render of a new one.
-  const pullRequest = loadedPullRequest && isSamePullRequest(loadedPullRequest, target) ? loadedPullRequest : null;
-
-  const defaultLabels = [
-    'bug', 'enhancement', 'documentation', 'duplicate', 'wontfix', 
-    'good first issue', 'help wanted', 'invalid', 'dependencies', 'question'
-  ];
-  
-  const defaultAssignees = [
-    pullRequest?.author,
-    pullRequest?.repoOwner
-  ].filter(Boolean) as string[];
-
-  const allLabels = Array.from(new Set([...repoLabels, ...defaultLabels]));
-  const allAssignees = Array.from(new Set([...repoAssignees, ...defaultAssignees]));
-
-  const loadPullRequest = () => fetchAndSetActivePR(target.owner, target.repo, target.prNumber);
-
-  useEffect(() => {
-    loadSettings();
-    loadPullRequest();
-    loadHistory();
-    return () => resetActiveReview();
-  }, [target.owner, target.repo, target.prNumber]);
-
-  // Automatically prepare local workspace once PR is loaded
-  useEffect(() => {
-    if (pullRequest && !localPath && !pipelineRunning) {
-      prepareActiveReview();
-    }
-    // Only once per PR: a failed preparation is retried by the user, not in a loop.
-  }, [pullRequest?.id]);
-
-  useEffect(() => {
-    if (pullRequest && pullRequest.repoOwner && pullRequest.repoName) {
-      window.electronAPI.getRepoLabels(pullRequest.repoOwner, pullRequest.repoName)
-        .then(setRepoLabels)
-        .catch(console.error);
-      window.electronAPI.getRepoAssignees(pullRequest.repoOwner, pullRequest.repoName)
-        .then(setRepoAssignees)
-        .catch(console.error);
-    }
-  }, [pullRequest?.repoOwner, pullRequest?.repoName]);
-
-  // Reset modal mode on open/close
-  useEffect(() => {
-    if (!showDecisionModal) {
-      setModalMode('write');
-    }
-  }, [showDecisionModal]);
-
-  const aiReviewDraft = useMemo(() => buildDraftForView(aiView, aiRuns), [aiView, aiRuns]);
-  const aiReviewResult = reviewForDecision(aiView, aiRuns, settings.aiTool);
-
-  if (!pullRequest) {
-    if (loadStatus === 'not_found') {
-      return (
-        <PageMessage
-          title="Pull request not found"
-          detail={`${target.owner}/${target.repo} #${target.prNumber} does not exist, or your token has no access to it.`}
-          onRetry={loadPullRequest}
-        />
-      );
-    }
-    if (loadStatus === 'error') {
-      return <PageMessage title="Could not load the pull request" detail={loadError} onRetry={loadPullRequest} />;
-    }
+  if (pullRequest && isSamePullRequest(pullRequest, target)) {
+    return <ReviewWorkspace target={target} pullRequest={pullRequest} />;
+  }
+  if (loadStatus === 'not_found') {
     return (
-      <div role="status" className="flex h-64 items-center justify-center text-sm text-slate-500">
-        Loading workspace...
-      </div>
+      <PageMessage
+        title="Pull request not found"
+        detail={`${target.owner}/${target.repo} #${target.prNumber} does not exist, or your token has no access to it.`}
+        onRetry={load}
+      />
     );
   }
+  if (loadStatus === 'error') {
+    return <PageMessage title="Could not load the pull request" detail={loadError} onRetry={load} />;
+  }
+  return <Loading />;
+};
 
-  const renderStatusIcon = (status: string) => {
-    switch (status) {
-      case 'passed':
-        return <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />;
-      case 'failed':
-        return <XCircle className="h-4 w-4 text-rose-600 shrink-0" />;
-      case 'pending':
-        return <RefreshCw className="h-4 w-4 text-amber-500 animate-spin shrink-0" />;
-      default:
-        return <HelpCircle className="h-4 w-4 text-zinc-400 shrink-0" />;
+const ReviewWorkspace: React.FC<{ target: PullRequestRef; pullRequest: PullRequest }> = ({ target, pullRequest }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const now = useNow();
+  const defaultTool = useCabinStore((state) => state.settings.aiTool);
+  const history = useCabinStore((state) => state.history);
+  const { headSha, loadedAt, discussionSummary, repositoryContext, workerLogs, localPath, copyStep, copyError } = useCabinStore(
+    (state) => state.activeReview
+  );
+  const { submitReviewDecision, resolveReviewLocally, openLocalFolder, downloadLocalCopy } = useCabinStore.getState();
+  const { queue, markSeen, finishRound } = useReviewJobsStore.getState();
+  const { jobs, round, decided } = useReviewJobsStore();
+
+  const ref = useMemo(() => itemRef(target), [target.owner, target.repo, target.prNumber]);
+  const key = itemKey(ref);
+  const runs = useMemo(() => runsFor(markOutdated(jobs, headSha, loadedAt), ref), [jobs, ref, headSha, loadedAt]);
+  const [chosenView, setChosenView] = useState<AiView | null>(null);
+  const view = resolveView(chosenView, runs, defaultTool);
+  const reviewResult = reviewForDecision(view, runs, defaultTool);
+
+  const [chosenTab, setTab] = useState<Tab | null>(null);
+  const tab = chosenTab ?? (Object.keys(runs).length > 0 ? 'findings' : 'description');
+  const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+
+  const [dialog, setDialog] = useState<{ kind: DecisionKind; draft: string; chore?: ChoreKind } | null>(null);
+  const [sent, setSent] = useState<DecisionKind | null>(null);
+
+  // The review panel leads to one tool's result, also when this page is already open.
+  useEffect(() => {
+    const tool = (location.state as { tool?: AiToolId } | null)?.tool;
+    if (!tool) return;
+    setChosenView(tool);
+    setTab('findings');
+  }, [location.key]);
+
+  // Everything about this pull request is reachable from the findings, so its rows can leave the panel.
+  useEffect(() => {
+    if (tab !== 'findings') return;
+    const unseen = jobs.filter((job) => itemKey(job.ref) === key && !job.seen && !isActive(job) && job.state !== 'cancelled');
+    if (unseen.length > 0) void markSeen(unseen.map((job) => job.id));
+  }, [jobs, key, tab]);
+
+  const checks = useMemo(() => checkRuns(workerLogs), [workerLogs]);
+  const discussion = useMemo(() => readDiscussion(discussionSummary), [discussionSummary]);
+  const findingCount = useMemo(() => {
+    if (view === 'compare') return compareFindings(finishedReviews(runs)).length;
+    const result = view && runs[view]?.reviewed?.result;
+    return result ? allFindings({ result }).length : null;
+  }, [view, runs]);
+  const counts: Record<Tab, number | null> = {
+    findings: findingCount,
+    description: null,
+    discussion: discussion.reviews.length + discussion.questions.length,
+    checks: checks.length,
+  };
+
+  const entries = useMemo(() => roundEntries(round, decided, jobs), [round, decided, jobs]);
+  const nextEntry = entries.find((entry) => entry.key !== key);
+  const lastDecision = useMemo(
+    () =>
+      history
+        .filter((session) => isSamePullRequest(session, target))
+        .reduce<(typeof history)[number] | null>(
+          (latest, session) => (latest && latest.reviewedAt >= session.reviewedAt ? latest : session),
+          null
+        ),
+    [history, target]
+  );
+
+  const openEntry = ({ ref: { owner, repo, number } }: RoundEntry) =>
+    navigate(reviewPath(owner, repo, number), { state: { from: reviewBackPath(location.state) } });
+
+  const run = async (tool: AiToolId) => {
+    const request = { ref, title: pullRequest.title, author: pullRequest.author };
+    if (!(await queue([request], { tool, first: true }))) return;
+    setChosenView(tool);
+    setTab('findings');
+  };
+
+  const submit = async (comment: string) => {
+    if (!dialog) return;
+    if (dialog.kind === 'RESOLVE_LOCALLY') {
+      await resolveReviewLocally(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, comment);
+    } else {
+      await submitReviewDecision(dialog.kind, comment, reviewResult);
+      if (dialog.chore) rememberChore(dialog.chore, pullRequest.id);
     }
+    finishRound(ref);
+    setSent(dialog.kind);
+    setDialog(null);
   };
 
   const buildChatContext = () => `
 Title: ${pullRequest.title}
 Author: ${pullRequest.author}
 Description: ${pullRequest.description || 'None'}
-AI Summary Findings: ${aiReviewResult?.summary || 'None'}
-High Severity: ${JSON.stringify(aiReviewResult?.highSeverityFindings || [])}
-Medium Severity: ${JSON.stringify(aiReviewResult?.mediumSeverityFindings || [])}
-Low Severity: ${JSON.stringify(aiReviewResult?.lowSeverityFindings || [])}
+AI Summary Findings: ${reviewResult?.summary || 'None'}
+High Severity: ${JSON.stringify(reviewResult?.highSeverityFindings || [])}
+Medium Severity: ${JSON.stringify(reviewResult?.mediumSeverityFindings || [])}
+Low Severity: ${JSON.stringify(reviewResult?.lowSeverityFindings || [])}
 Discussion Summary: ${discussionSummary?.summary || 'None'}
 `;
 
-  const openDecision = (kind: DecisionKind, draft: string, chore: 'DCO' | 'REBASE' | null = null) => {
-    setCommentDraft(draft);
-    setPendingChore(chore);
-    setDecisionError(null);
-    setShowDecisionModal(kind);
-  };
+  const chores = choresFor(pullRequest, (chore, draft) => setDialog({ kind: 'COMMENT', draft, chore }));
+  const menu: MenuEntry[] = [
+    { label: 'Comment', onSelect: () => setDialog({ kind: 'COMMENT', draft: '' }) },
+    ...chores.map(({ label, asked, open }) => ({ label, hint: asked ? 'Asked' : undefined, onSelect: open })),
+    { label: 'Open on GitHub', onSelect: () => openOnGitHub(`${target.owner}/${target.repo}`, `/pull/${target.prNumber}`) },
+    localPath
+      ? { label: 'Open local folder', onSelect: () => void openLocalFolder(target.owner, target.repo) }
+      : { label: 'Download a local copy', disabled: copyStep !== null, onSelect: () => void downloadLocalCopy() },
+    { label: 'Resolve locally', onSelect: () => setDialog({ kind: 'RESOLVE_LOCALLY', draft: '' }) },
+  ];
 
-  const closeDecision = () => {
-    setShowDecisionModal(null);
-    setPendingChore(null);
-    setDecisionError(null);
-  };
-
-  const handleDecisionSubmit = async () => {
-    if (!showDecisionModal || submitting) return;
-    setSubmitting(true);
-    setDecisionError(null);
-    try {
-      if (showDecisionModal === 'RESOLVE_LOCALLY') {
-        await resolveReviewLocally(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, commentDraft);
-      } else {
-        await submitReviewDecision(showDecisionModal, commentDraft, aiReviewResult);
-        if (pendingChore === 'DCO') {
-          localStorage.setItem(`cabin:dco-requested:${pullRequest.id}`, 'true');
-        } else if (pendingChore === 'REBASE') {
-          localStorage.setItem(`cabin:rebase-requested:${pullRequest.id}`, 'true');
-        }
-      }
-      closeDecision();
-    } catch (err) {
-      setDecisionError(errorMessage(err));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const changeMetadata = async (change: Promise<void>) => {
-    setMetadataError(null);
-    try {
-      await change;
-    } catch (err) {
-      setMetadataError(errorMessage(err));
-    }
+  const onTabKey = (event: React.KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = TAB_IDS[(TAB_IDS.indexOf(tab) + step + TAB_IDS.length) % TAB_IDS.length];
+    setTab(next);
+    tabButtons.current[next]?.focus();
   };
 
   return (
-    <div className="flex h-full flex-col space-y-5">
-      {/* Back & Title Header */}
-      <div className="flex items-start justify-between gap-4 border-b border-zinc-400 pb-4">
-        <div className="flex items-center gap-3">
-          <button 
-            onClick={() => navigate(backPath)}
-            aria-label="Back"
-            className="ui-icon-button"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-600">
-              <span>{pullRequest.repositoryId}</span>
-              <span className="font-mono">#{pullRequest.prNumber}</span>
-              <span className="text-zinc-700">
-                {pullRequest.branchName} into {pullRequest.targetBranch}
-              </span>
-              <div className="flex items-center gap-1.5">
-                {pullRequest.authorAvatarUrl ? (
-                  <img src={pullRequest.authorAvatarUrl} alt="" className="h-4 w-4 rounded-full border border-zinc-200" />
-                ) : (
-                  <div className="h-4 w-4 rounded-full bg-zinc-200" />
-                )}
-                <span>{pullRequest.author}</span>
-              </div>
-            </div>
-            <h2 className="mt-1 text-xl font-normal tracking-[-0.01em] text-zinc-900 break-words"><bdi>{pullRequest.title}</bdi></h2>
-          </div>
-        </div>
+    <div className="space-y-3">
+      <ReviewHeader
+        pullRequest={pullRequest}
+        lastDecision={lastDecision}
+        now={now}
+        menu={menu}
+        entries={entries}
+        currentKey={key}
+        onOpen={openEntry}
+        onBack={() => navigate(reviewBackPath(location.state))}
+        onApprove={() => setDialog({ kind: 'APPROVE', draft: APPROVE_DRAFT })}
+        onRequestChanges={() =>
+          setDialog({ kind: 'REQUEST_CHANGES', draft: buildDraftForView(view, runs) || REQUEST_CHANGES_DRAFT })
+        }
+      />
 
-        <div className="flex items-center gap-2">
-          <button 
-            onClick={() => window.electronAPI.openExternal(`https://github.com/${pullRequest.repoOwner}/${pullRequest.repoName}/pull/${pullRequest.prNumber}`)}
-            className="ui-button-secondary flex items-center gap-2 !px-4 !py-1.5"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            <span>GitHub</span>
-          </button>
-          
-          {localPath && (
-            <button 
-              onClick={() => openLocalFolder(pullRequest.repoOwner, pullRequest.repoName)}
-              className="ui-button-secondary flex items-center gap-2 !px-4 !py-1.5"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span>Open Folder</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Main Review Workspace Layout: Left (Context), Center (Findings/Logs), Right (Actions) */}
-      <div className="grid min-h-[480px] flex-1 grid-cols-12 gap-5">
-        
-        {/* LEFT COLUMN: Check & Context Panels (4 cols) */}
-        <div className="col-span-4 flex min-h-0 flex-col ui-card p-5">
-          <div className="ui-segmented mb-4 !flex">
-            {(['checks', 'discussion', 'context'] as const).map((tab) => (
+      <div role="status">
+        {sent && (
+          <div className="ui-panel flex flex-wrap items-center gap-x-4 gap-y-2 !rounded-3xl px-5 py-2.5 text-zinc-900">
+            <span>{SENT[sent]}</span>
+            {nextEntry && (
               <button
-                key={tab}
-                onClick={() => setActiveLeftTab(tab)}
-                aria-pressed={activeLeftTab === tab}
-                className="min-w-0 flex-1 truncate !px-2"
+                type="button"
+                onClick={() => openEntry(nextEntry)}
+                title={nextEntry.title}
+                className="ui-button-primary ml-auto inline-flex min-w-0 items-center gap-2 !px-4 !py-1.5"
               >
-                {tab === 'checks' ? 'Checks' : tab === 'discussion' ? 'Discussion' : 'Context'}
+                Next review
+                <ArrowRight className="h-4 w-4" strokeWidth={1.4} aria-hidden />
               </button>
-            ))}
-          </div>
-
-          <div className="flex-1 overflow-y-auto space-y-4 pr-1">
-            {activeLeftTab === 'checks' && (
-              <div className="space-y-4">
-                <h3 className="text-[15px] text-zinc-900">Status</h3>
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-zinc-500">CI Suite Status</span>
-                    <span className="flex items-center gap-1.5 text-zinc-900 capitalize">
-                      {renderStatusIcon(pullRequest.ciStatus)}
-                      {pullRequest.ciStatus}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-zinc-500">Mergeability (Conflicts)</span>
-                    <span className="flex items-center gap-1.5 text-zinc-900 capitalize">
-                      {renderStatusIcon(pullRequest.mergeConflictStatus)}
-                      {{ passed: 'Mergeable', failed: 'Conflict', pending: 'Checking', unknown: 'Unknown' }[pullRequest.mergeConflictStatus]}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-zinc-500">DCO Sign-off Status</span>
-                    <span className="flex items-center gap-1.5 text-zinc-900 capitalize">
-                      {renderStatusIcon(pullRequest.dcoStatus)}
-                      {pullRequest.dcoStatus}
-                    </span>
-                  </div>
-                </div>
-
-                {(() => {
-                  const ciLog = workerLogs.find((l) => l.workerName === 'CIWorker');
-                  const ciDetails = ciLog?.output?.details || [];
-                  if (ciDetails.length === 0) return null;
-
-                  return (
-                    <div className="mt-4 pt-4 border-t border-zinc-200 space-y-2 select-none">
-                      <h4 className="text-[13px] text-zinc-900">Check runs</h4>
-                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                        {ciDetails.map((detail: any, index: number) => {
-                          const isFailed = detail.conclusion === 'failure' || detail.conclusion === 'timed_out' || detail.conclusion === 'action_required' || detail.status === 'failure' || detail.status === 'error';
-                          const isPending = detail.status === 'in_progress' || detail.status === 'queued' || detail.status === 'pending';
-                          
-                          return (
-                            <div key={index} className="flex items-center justify-between bg-zinc-50 border border-zinc-200/50 p-2.5 rounded-xl text-xs">
-                              <div className="flex items-center gap-2 min-w-0">
-                                {isFailed ? (
-                                  <XCircle className="h-4 w-4 text-rose-600 shrink-0" />
-                                ) : isPending ? (
-                                  <Clock className="h-4 w-4 text-amber-500 shrink-0" />
-                                ) : (
-                                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                                )}
-                                <span className="font-mono text-xs text-zinc-700 truncate" title={detail.name}>
-                                  {detail.name}
-                                </span>
-                              </div>
-                              
-                              <div className="flex items-center gap-3 shrink-0">
-                                <span className={`text-xs font-bold px-2 py-0.5 rounded-md font-mono ${
-                                  isFailed ? 'bg-rose-50 text-rose-700 border border-rose-100' :
-                                  isPending ? 'bg-amber-50 text-amber-700 border border-amber-100' :
-                                  'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                                }`}>
-                                  {detail.conclusion !== 'no conclusion' ? detail.conclusion : detail.status}
-                                </span>
-                                
-                                {safeExternalUrl(detail.url) && (
-                                  <button 
-                                    onClick={() => window.electronAPI.openExternal(safeExternalUrl(detail.url)!)}
-                                    className="text-zinc-400 hover:text-zinc-700 transition-colors p-1"
-                                    title="View Log Details"
-                                  >
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {workerLogs.length > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="text-[13px] text-zinc-900">Preparation steps</h4>
-                    <div className="space-y-2 font-mono text-xs text-slate-600 bg-slate-50 p-3.5 border border-slate-200 rounded-xl">
-                      {workerLogs.map((log) => (
-                        <div key={log.workerName} className="flex justify-between border-b border-zinc-150 pb-1 last:border-0 last:pb-0">
-                          <span>{log.workerName}</span>
-                          <span className={log.status === 'success' ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
-                            {log.status === 'success' ? `success (${log.durationMs}ms)` : 'failed'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
             )}
-            
-            {activeLeftTab === 'discussion' && (
-              <div className="space-y-4">
-                <h3 className="text-[15px] text-zinc-900">Discussion so far</h3>
-                {discussionSummary ? (
-                  <div className="space-y-4 text-xs text-zinc-700 select-text">
-                    <div className="bg-zinc-50 border border-zinc-200/50 p-4 rounded-2xl">
-                      <Markdown>{discussionSummary.summary}</Markdown>
-                    </div>
-                    
-                    {/* Reviewers decisions */}
-                    {discussionSummary.reviewsList && discussionSummary.reviewsList.length > 0 && (
-                      <div className="space-y-2">
-                        <span className="text-[13px] text-zinc-900 block">Reviewer Decisions:</span>
-                        <div className="space-y-2.5">
-                          {discussionSummary.reviewsList.map((rev, i) => {
-                            const isApproved = rev.state === 'APPROVED';
-                            const isChanges = rev.state === 'CHANGES_REQUESTED';
-                            const isDismissed = rev.state === 'DISMISSED';
-                            
-                            let badgeColor = "bg-zinc-50 text-zinc-700 border-zinc-200";
-                            let stateLabel = rev.state;
-                            if (isApproved) {
-                              badgeColor = "bg-emerald-50 text-emerald-700 border-emerald-200";
-                              stateLabel = "Approved";
-                            } else if (isChanges) {
-                              badgeColor = "bg-rose-50 text-rose-700 border-rose-200";
-                              stateLabel = "Changes Requested";
-                            } else if (isDismissed) {
-                              badgeColor = "bg-zinc-100 text-zinc-450 border-zinc-200";
-                              stateLabel = "Dismissed";
-                            } else if (rev.state === 'COMMENTED') {
-                              badgeColor = "bg-indigo-50 text-indigo-700 border-indigo-200";
-                              stateLabel = "Commented";
-                            }
-
-                            return (
-                              <div key={i} className="flex flex-col bg-white border border-zinc-200/80 rounded-2xl overflow-hidden">
-                                <div className="bg-zinc-55 border-b border-zinc-100 px-4 py-2 flex items-center justify-between text-xs font-bold text-zinc-650 select-none">
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="text-zinc-600 font-semibold bg-zinc-100 px-2 py-0.5 rounded-md border border-zinc-200">@{rev.reviewer}</span>
-                                  </span>
-                                  <span className={`px-2.5 py-0.5 rounded-md border font-bold text-xs ${badgeColor}`}>
-                                    {stateLabel}
-                                  </span>
-                                </div>
-                                {rev.body && (
-                                  <div className="p-4 text-xs text-zinc-700 leading-relaxed font-normal max-h-[150px] overflow-y-auto">
-                                    <Markdown>{rev.body}</Markdown>
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                    
-                    {discussionSummary.requestedChanges.length > 0 && (
-                      <div className="space-y-2">
-                        <span className="text-xs font-bold text-rose-600 pl-1 block">Changes Requested:</span>
-                        <ul className="space-y-3">
-                          {discussionSummary.requestedChanges.map((change, i) => {
-                            const match = change.match(/^Review by ([^:]+):\s*([\s\S]*)$/);
-                            const author = match ? match[1] : 'Unknown';
-                            const content = match ? match[2] : change;
-                            return (
-                              <li key={i} className="bg-white border border-zinc-200/80 rounded-2xl overflow-hidden">
-                                <div className="bg-zinc-50 border-b border-zinc-100 px-4 py-2.5 flex items-center justify-between text-xs font-bold text-zinc-600 select-none">
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="text-zinc-400 font-medium">Review by</span>
-                                    <span className="text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">@{author}</span>
-                                  </span>
-                                  <span className="text-rose-600 bg-rose-50 px-2.5 py-0.5 rounded-md border border-rose-100 font-bold text-xs">
-                                    Changes Requested
-                                  </span>
-                                </div>
-                                <div className="p-4 text-xs text-zinc-700 leading-relaxed font-normal max-h-[350px] overflow-y-auto">
-                                  <Markdown>{content}</Markdown>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    )}
-
-                    {discussionSummary.questions.length > 0 && (
-                      <div className="space-y-2">
-                        <span className="text-xs font-bold text-amber-600 pl-1 block">Questions in Threads:</span>
-                        <ul className="space-y-3">
-                          {discussionSummary.questions.map((q, i) => {
-                            const match = q.match(/^([^:]+):\s*([\s\S]*)$/);
-                            const author = match ? match[1] : 'Unknown';
-                            const content = match ? match[2] : q;
-                            const cleanContent = content.startsWith('"') && content.endsWith('"') ? content.slice(1, -1) : content;
-                            return (
-                              <li key={i} className="bg-white border border-zinc-200/80 rounded-2xl overflow-hidden">
-                                <div className="bg-zinc-50 border-b border-zinc-100 px-4 py-2.5 flex items-center justify-between text-xs font-bold text-zinc-600 select-none">
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="text-zinc-400 font-medium">Question by</span>
-                                    <span className="text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">@{author}</span>
-                                  </span>
-                                  <span className="text-amber-600 bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-100 font-bold text-xs">
-                                    Question Asked
-                                  </span>
-                                </div>
-                                <div className="p-4 text-xs text-zinc-700 leading-relaxed font-normal max-h-[250px] overflow-y-auto">
-                                  <Markdown>{cleanContent}</Markdown>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs text-zinc-500 pl-1">Run preparation to summarize discussions.</p>
-                )}
-              </div>
-            )}
-
-            {activeLeftTab === 'context' && (
-              <div className="space-y-5">
-                {/* PR Title & Description Scope */}
-                <div className="space-y-3">
-                  <h3 className="text-[15px] text-zinc-900">Pull request</h3>
-                  <div className="bg-slate-50 border border-slate-200/50 p-5 rounded-2xl space-y-3">
-                    <div className="text-xs font-bold text-zinc-800">
-                      <span className="text-slate-400">PR Title:</span>
-                      <p className="mt-1 text-sm font-bold text-slate-700">{pullRequest.title}</p>
-                    </div>
-                    <div className="text-xs font-bold text-zinc-800 border-t border-zinc-200/60 pt-3">
-                      <span className="text-slate-400">PR Description:</span>
-                      {pullRequest.description ? (
-                        <div className="mt-2 bg-white p-3.5 border border-zinc-200 rounded-xl max-h-[350px] overflow-y-auto">
-                          <Markdown>{pullRequest.description}</Markdown>
-                        </div>
-                      ) : (
-                        <p className="mt-1 text-xs text-zinc-400 font-medium">No description provided for this pull request.</p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border-t border-zinc-200/60 pt-4 space-y-3">
-                  <h3 className="text-[15px] text-zinc-900">Repository guidelines</h3>
-                  {repositoryContext ? (
-                    <div className="space-y-3 text-xs text-zinc-700">
-                      {repositoryContext.repoRules.length > 0 && (
-                        <div className="bg-slate-50 border border-slate-200/50 p-4 rounded-2xl space-y-1.5">
-                          <span className="font-bold text-slate-500">Parsed Rules:</span>
-                          <ul className="list-disc pl-5 space-y-1">
-                            {repositoryContext.repoRules.map((rule, i) => (
-                              <li key={i}>{rule}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    {repositoryContext.prTemplate && (
-                      <div className="space-y-1.5">
-                        <span className="font-bold text-slate-500 pl-1">PR Template:</span>
-                        <pre className="text-xs bg-zinc-50 p-3 rounded-xl border border-zinc-200 overflow-x-auto text-zinc-500 font-mono">
-                           {repositoryContext.prTemplate}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs text-zinc-500 pl-1">Run preparation to gather workspace guidelines.</p>
-                )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* CENTER COLUMN: AI findings / logs console (5 cols) */}
-        <div className="col-span-5 flex min-h-0 flex-col ui-card p-5">
-          <div className="mb-4 flex items-center justify-between select-none">
-            <h3 className="ui-section-title">Findings</h3>
-          </div>
-
-          <div className="flex-1 overflow-y-auto space-y-5 pr-1">
-            {/* If pipeline is running */}
-            {pipelineRunning && pipelineProgress && (
-              <div className="h-full flex flex-col justify-center items-center space-y-4">
-                <RefreshCw className="h-8 w-8 text-zinc-400 animate-spin" />
-                <p className="text-xs font-bold text-zinc-700">{pipelineProgress.stepName}</p>
-                <div className="w-48 bg-zinc-200 h-2 rounded-full overflow-hidden border border-zinc-300">
-                  <div className="bg-zinc-800 h-full transition-all duration-300" style={{ width: `${pipelineProgress.progress}%` }} />
-                </div>
-              </div>
-            )}
-
-            {/* If pipeline hasn't run yet */}
-            {!localPath && !pipelineRunning && (
-              <div className="h-full flex flex-col justify-center items-center space-y-4 max-w-sm mx-auto text-center py-12">
-                <AlertTriangle className="h-10 w-10 text-amber-500" />
-                <p className="text-xs font-bold text-zinc-800">Local workspace not prepared</p>
-                {pipelineProgress?.status === 'failed' && (
-                  <p role="alert" className="text-xs text-rose-700 leading-relaxed break-words select-text">
-                    Preparation failed: {pipelineProgress.stepName}
-                  </p>
-                )}
-                <p className="text-xs text-zinc-500 leading-relaxed">
-                  Before we can analyze the code, we must fetch the branch and run our diagnostic checks.
-                </p>
-                <div className="flex flex-col items-center">
-                  <button 
-                    onClick={prepareActiveReview}
-                    className="ui-button-primary flex items-center gap-1.5"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" />
-                    <span>Prepare Review Workspace</span>
-                  </button>
-                  <p className="text-xs text-zinc-400 mt-2 text-center max-w-[260px] leading-normal">
-                    Clones the repository locally (if not cached), fetches latest commits, and checks out the specific PR branch for inspection.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {localPath && !pipelineRunning && (
-              <AiReviewPanel
-                pullRequest={pullRequest}
-                runs={aiRuns}
-                view={aiView}
-                onViewChange={setChosenView}
-                defaultTool={settings.aiTool}
-              />
-            )}
-          </div>
-
-          {localPath && settings.aiTool && <ChatPanel defaultTool={settings.aiTool} buildContext={buildChatContext} />}
-        </div>
-
-        {/* RIGHT COLUMN: Review Chores & Actions Sidebar (3 cols) */}
-        <div className="col-span-3 flex min-h-0 flex-col justify-between overflow-y-auto ui-card p-5 select-none">
-          <div className="space-y-4">
-            <h3 className="text-[15px] text-zinc-900">Ask the author</h3>
-            
-            {localPath && (() => {
-              const dcoRequested = localStorage.getItem(`cabin:dco-requested:${pullRequest.id}`) === 'true';
-              const rebaseRequested = localStorage.getItem(`cabin:rebase-requested:${pullRequest.id}`) === 'true';
-              return (
-                <div className="space-y-3">
-                  <div>
-                    <button
-                      disabled={pullRequest.dcoStatus === 'passed'}
-                      onClick={() => {
-                        openDecision('COMMENT', 'Please sign off your commits using standard developer certificate of origin format (DCO).\n\nUse: `git commit -s --amend` to sign your commits.', 'DCO');
-                      }}
-                      className="w-full text-left bg-zinc-50 border border-zinc-200 hover:border-zinc-300 p-4 rounded-2xl text-xs transition-all duration-200 disabled:opacity-40"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="font-bold text-zinc-700">Request DCO Signature</div>
-                        {dcoRequested && (
-                          <span className="flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                            <CheckCircle2 className="h-3 w-3" />
-                            <span>Requested</span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-zinc-500 mt-1.5 leading-normal">
-                        Ask the author to sign commits using standard Developer Certificate of Origin (DCO) format (`git commit -s`).
-                      </p>
-                    </button>
-                  </div>
-
-                  <div>
-                    <button
-                      disabled={pullRequest.mergeConflictStatus !== 'failed'}
-                      onClick={() => {
-                        openDecision('COMMENT', 'This branch has merge conflicts. Please rebase onto the latest main branch and push.', 'REBASE');
-                      }}
-                      className="w-full text-left bg-zinc-50 border border-zinc-200 hover:border-zinc-300 p-4 rounded-2xl text-xs transition-all duration-200 disabled:opacity-40"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="font-bold text-zinc-700">Request Rebase / Conflicts</div>
-                        {rebaseRequested && (
-                          <span className="flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                            <CheckCircle2 className="h-3 w-3" />
-                            <span>Requested</span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-zinc-500 mt-1.5 leading-normal">
-                        Notify the developer about branch conflicts and request a clean rebase onto the target branch.
-                      </p>
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* Labels and assignees Widget */}
-          <div className="space-y-4 border-t border-zinc-200 pt-4 mt-5">
-            <h3 className="text-[15px] text-zinc-900">Labels and assignees</h3>
-            {metadataError && (
-              <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5 break-words select-text">
-                Not changed: {metadataError}
-              </p>
-            )}
-            
-            {/* Labels */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-zinc-500 font-semibold pl-1">
-                <span>Labels</span>
-                <select
-                  aria-label="Add label"
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      changeMetadata(addLabels([e.target.value]));
-                    }
-                  }}
-                  className="ui-focus max-w-[120px] cursor-pointer rounded border-none bg-transparent text-xs text-zinc-900"
-                >
-                  <option value="" disabled>+ Add Label</option>
-                  {allLabels
-                    .filter(l => !pullRequest.labels.includes(l))
-                    .map(l => (
-                      <option key={l} value={l}>{l}</option>
-                    ))
-                  }
-                </select>
-              </div>
-              <div className="flex flex-wrap gap-1.5 min-h-[24px]">
-                {pullRequest.labels.length === 0 ? (
-                  <span className="text-xs text-zinc-400 pl-1">No labels assigned</span>
-                ) : (
-                  pullRequest.labels.map(label => (
-                    <span 
-                      key={label}
-                      className="inline-flex items-center gap-1 bg-slate-50 text-slate-650 px-2 py-0.5 rounded-full text-xs font-semibold border border-slate-200"
-                    >
-                      {label}
-                      <button 
-                        onClick={() => changeMetadata(removeLabel(label))}
-                        className="text-xs text-slate-400 hover:text-slate-600 font-bold ml-0.5"
-                        title="Remove label"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Assignees */}
-            <div className="space-y-2 mt-3">
-              <div className="flex items-center justify-between text-xs text-zinc-500 font-semibold pl-1">
-                <span>Assignees</span>
-                <select
-                  aria-label="Assign user"
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      changeMetadata(addAssignees([e.target.value]));
-                    }
-                  }}
-                  className="ui-focus max-w-[120px] cursor-pointer rounded border-none bg-transparent text-xs text-zinc-900"
-                >
-                  <option value="" disabled>+ Assign User</option>
-                  {pullRequest.author && !pullRequest.assignees?.includes(pullRequest.author) && (
-                    <option value={pullRequest.author}>PR Author (@{pullRequest.author})</option>
-                  )}
-                  {allAssignees
-                    .filter(a => a !== pullRequest.author && !pullRequest.assignees?.includes(a))
-                    .map(a => (
-                      <option key={a} value={a}>@{a}</option>
-                    ))
-                  }
-                </select>
-              </div>
-              <div className="flex flex-wrap gap-1.5 min-h-[24px]">
-                {(!pullRequest.assignees || pullRequest.assignees.length === 0) ? (
-                  <span className="text-xs text-zinc-400 pl-1">No assignees</span>
-                ) : (
-                  pullRequest.assignees.map(user => (
-                    <span 
-                      key={user}
-                      className="inline-flex items-center gap-1 bg-brandGreenLight text-brandGreen px-2.5 py-0.5 rounded-full text-xs font-bold border border-emerald-100"
-                    >
-                      @{user}
-                      <button 
-                        onClick={() => changeMetadata(removeAssignees([user]))}
-                        className="text-xs text-brandGreen hover:text-brandGreenHover font-bold ml-0.5"
-                        title="Remove assignee"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3 border-t border-zinc-200 pt-4 mt-5">
-            <h3 className="text-[15px] text-zinc-900">Decision</h3>
-            
-            {(() => {
-              // History is written only after GitHub accepted the review.
-              const pastDecisions = history.filter((h) => isSamePullRequest(h, target)).map(sessionDecision);
-              const isApproved = pastDecisions.includes('approve');
-              const isChangesRequested = pastDecisions.includes('request_changes');
-              const isCommented = pastDecisions.includes('comment');
-              const isResolvedLocally = pastDecisions.includes('resolved_locally');
-              return (
-                <>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        disabled={!localPath || pipelineRunning}
-                        onClick={() => openDecision('APPROVE', APPROVE_DRAFT)}
-                        className="ui-button-emerald flex-1"
-                      >
-                        Approve PR
-                      </button>
-                      {isApproved && (
-                        <span className="flex items-center gap-1 text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-2 rounded-lg border border-emerald-100 shrink-0">
-                          <CheckCircle2 className="h-3 w-3" />
-                          <span>Selected</span>
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-zinc-500 px-1 leading-normal">
-                      Submits an official LGTM review approval. This signals to GitHub that the PR is ready to merge.
-                    </p>
-                  </div>
-                  
-                  <div className="space-y-1 mt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        disabled={!localPath || pipelineRunning}
-                        onClick={() => openDecision('REQUEST_CHANGES', aiReviewDraft || REQUEST_CHANGES_DRAFT)}
-                        className="ui-button-rose flex-1"
-                      >
-                        Request Changes
-                      </button>
-                      {isChangesRequested && (
-                        <span className="flex items-center gap-1 text-xs font-bold text-rose-600 bg-rose-50 px-2 py-2 rounded-lg border border-rose-100 shrink-0">
-                          <CheckCircle2 className="h-3 w-3" />
-                          <span>Selected</span>
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-zinc-500 px-1 leading-normal">
-                      Blocks the PR from being merged and submits specific modification request feedback.
-                    </p>
-                  </div>
-                  
-                  <div className="space-y-1 mt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        disabled={!localPath || pipelineRunning}
-                        onClick={() => openDecision('COMMENT', '')}
-                        className="ui-button-secondary flex-1"
-                      >
-                        Submit Comment
-                      </button>
-                      {isCommented && (
-                        <span className="flex items-center gap-1 text-xs font-bold text-zinc-650 bg-zinc-50 px-2 py-2 rounded-lg border border-zinc-200/50 shrink-0">
-                          <CheckCircle2 className="h-3 w-3" />
-                          <span>Selected</span>
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-zinc-500 px-1 leading-normal">
-                      Submits general observations/questions without blocking or approving the PR.
-                    </p>
-                  </div>
-
-                  <div className="space-y-1 mt-3 border-t border-zinc-200 pt-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        disabled={pipelineRunning}
-                        onClick={() => openDecision('RESOLVE_LOCALLY', '')}
-                        className="ui-button-secondary flex-1"
-                      >
-                        Mark Completed Locally
-                      </button>
-                      {isResolvedLocally && (
-                        <span className="flex items-center gap-1 text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-2 rounded-lg border border-indigo-100 shrink-0">
-                          <CheckCircle2 className="h-3 w-3" />
-                          <span>Resolved</span>
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-zinc-500 px-1 leading-normal">
-                      Saves to local History and removes this PR from your queue without calling GitHub API.
-                    </p>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        </div>
-      </div>
-
-      {/* DECISION ACTION DIALOG MODAL */}
-      <AnimatePresence>
-        {showDecisionModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30">
-            <motion.div 
-              initial={{ scale: 0.93, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.93, opacity: 0 }}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="decision-title"
-              className="ui-popover !rounded-panel flex max-h-[85vh] w-[min(755px,calc(100vw-2rem))] flex-col space-y-4 p-6"
-            >
-              <div className="flex justify-between items-center select-none pb-2 border-b border-zinc-200">
-                <span id="decision-title" className="flex items-center gap-2 text-xl text-zinc-900">
-                  <MessageSquare className="h-4 w-4 text-indigo-500" />
-                  {showDecisionModal === 'APPROVE' ? 'Confirm Approval' :
-                   showDecisionModal === 'REQUEST_CHANGES' ? 'Confirm Request Changes' :
-                   showDecisionModal === 'RESOLVE_LOCALLY' ? 'Resolve Review Locally' : 'Confirm Comment'}
-                </span>
-                <button 
-                  disabled={submitting}
-                  onClick={closeDecision}
-                  className="text-slate-400 hover:text-slate-700 text-xs transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-
-              <div className="space-y-2 flex-1 flex flex-col min-h-0 select-none">
-                <div className="flex justify-between items-center pb-1">
-                  <label htmlFor="comment-draft" className="text-xs font-bold text-zinc-400 pl-1">
-                    Comment Draft (Markdown)
-                  </label>
-                  <div className="ui-segmented">
-                    <button
-                      type="button"
-                      onClick={() => setModalMode('write')}
-                      aria-pressed={modalMode === 'write'}
-                    >
-                      Write
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setModalMode('preview')}
-                      aria-pressed={modalMode === 'preview'}
-                    >
-                      Preview
-                    </button>
-                  </div>
-                </div>
-
-                {modalMode === 'write' ? (
-                  <textarea
-                    id="comment-draft"
-                    disabled={submitting}
-                    value={commentDraft}
-                    onChange={(e) => setCommentDraft(e.target.value)}
-                    className="ui-input w-full p-4 font-mono leading-relaxed select-text flex-1 min-h-[300px]"
-                    placeholder="Draft your comment here..."
-                  />
-                ) : (
-                  <div className="ui-input w-full p-4 text-xs text-zinc-700 bg-white border border-zinc-200 rounded-xl overflow-y-auto leading-relaxed select-text flex-1 min-h-[300px] max-h-[350px]">
-                    {commentDraft ? <Markdown>{commentDraft}</Markdown> : <span className="text-zinc-400">Nothing to preview.</span>}
-                  </div>
-                )}
-              </div>
-
-              {decisionError && (
-                <p role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2 break-words select-text">
-                  Not submitted: {decisionError}
-                </p>
-              )}
-
-              <div className="flex items-center gap-3 border-t border-zinc-200 pt-3 justify-end select-none">
-                <button
-                  disabled={submitting}
-                  onClick={closeDecision}
-                  className="ui-button-secondary"
-                >
-                  Cancel
-                </button>
-                <button
-                  disabled={submitting}
-                  onClick={handleDecisionSubmit}
-                  className="ui-button-primary flex items-center gap-1.5"
-                >
-                  {submitting && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
-                  <span>{showDecisionModal === 'RESOLVE_LOCALLY' ? 'Mark Completed Locally' : 'Submit to GitHub'}</span>
-                </button>
-              </div>
-            </motion.div>
           </div>
         )}
-      </AnimatePresence>
+        {copyStep !== null && <p className="px-1 text-zinc-700">Downloading a local copy: {copyStep}</p>}
+      </div>
+      {copyError && (
+        <p role="alert" className="select-text break-words px-1 text-rose-700">
+          The local copy was not downloaded: {copyError}
+        </p>
+      )}
+
+      <div className="grid grid-cols-[minmax(0,1fr)_208px] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_264px] xl:gap-8">
+        <div className="ui-panel min-w-0 p-5">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div role="tablist" aria-label="Pull request" onKeyDown={onTabKey} className="ui-segmented max-w-full flex-wrap">
+              {TAB_IDS.map((id) => (
+                <button
+                  key={id}
+                  ref={(element) => {
+                    tabButtons.current[id] = element;
+                  }}
+                  id={`review-tab-${id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  aria-controls="review-panel"
+                  tabIndex={tab === id ? 0 : -1}
+                  onClick={() => setTab(id)}
+                >
+                  {TABS[id]}
+                  {counts[id] !== null && <span className="ml-1.5 tabular-nums text-zinc-600">{counts[id]}</span>}
+                </button>
+              ))}
+            </div>
+            {(tab === 'findings' || (tab === 'description' && Object.keys(runs).length === 0)) && (
+              <RunReview runs={runs} defaultTool={defaultTool} onRun={run} />
+            )}
+          </div>
+          <div id="review-panel" role="tabpanel" aria-labelledby={`review-tab-${tab}`}>
+            {tab === 'findings' && (
+              <FindingsTab
+                runs={runs}
+                view={view}
+                onViewChange={setChosenView}
+                defaultTool={defaultTool}
+                buildChatContext={buildChatContext}
+              />
+            )}
+            {tab === 'description' && (
+              <DescriptionTab pullRequest={pullRequest} context={repositoryContext} />
+            )}
+            {tab === 'discussion' && (
+              <DiscussionTab
+                summary={discussionSummary}
+                discussion={discussion}
+                error={stepError(workerLogs, 'DiscussionWorker')}
+                now={now}
+              />
+            )}
+            {tab === 'checks' && <ChecksTab checks={checks} logs={workerLogs} error={stepError(workerLogs, 'CIWorker')} />}
+          </div>
+        </div>
+        <SideColumn pullRequest={pullRequest} chores={chores} onShowChecks={() => setTab('checks')} />
+      </div>
+
+      {dialog && (
+        <DecisionDialog key={dialog.kind} kind={dialog.kind} draft={dialog.draft} onSubmit={submit} onClose={() => setDialog(null)} />
+      )}
     </div>
   );
 };

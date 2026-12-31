@@ -21,7 +21,7 @@ export const BatchHeader: React.FC<BatchHeaderProps> = ({ total, chosen, allChos
         }}
         disabled={disabled}
         onChange={onToggleAll}
-        aria-label="Select all dependency updates"
+        aria-label="Select all dependency updates for merging"
         className="ui-focus h-4 w-4 shrink-0"
       />
       {total} dependency {total === 1 ? 'update' : 'updates'} ready

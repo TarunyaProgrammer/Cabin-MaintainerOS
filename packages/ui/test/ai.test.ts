@@ -1,7 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AiToolId, Finding, ReviewResult } from '@cabin/shared';
-import { useAiStore } from '../src/ai-store';
-import { finishedReviews, isOutdated, resolveView, reviewForDecision, type AiRun } from '../src/lib/ai';
+import { describe, expect, it, vi } from 'vitest';
+import type { AiToolId, Finding, ReviewJob, ReviewResult } from '@cabin/shared';
+import { finishedReviews, resolveView, reviewForDecision, runsFor } from '../src/lib/ai';
 import { compareFindings } from '../src/lib/compare';
 import { buildAgreedDraft, buildDraftForView } from '../src/lib/draft';
 import { useCabinStore } from '../src/store';
@@ -25,8 +24,10 @@ const result = (...findings: Finding[]): ReviewResult => ({
   estimatedApprovalRecommendation: 'comment',
 });
 
-const run = (value: ReviewResult | null, patch: Partial<AiRun> = {}): AiRun => ({
-  status: 'done', startedAt: 1000, error: null, logs: '', result: value, resultStartedAt: value && 1000, ...patch,
+const ref = { owner: 'O', repo: 'r', number: 1 };
+const job = (tool: AiToolId, patch: Partial<ReviewJob> = {}): ReviewJob => ({
+  id: tool, ref, title: 't', author: 'a', tool, state: 'ready', headSha: 'abc', outdated: false,
+  queuedAt: '2026-01-01T00:00:00Z', startedAt: null, finishedAt: null, result: null, error: null, seen: false, ...patch,
 });
 
 const compare = (reviews: Partial<Record<AiToolId, Finding[]>>) =>
@@ -75,10 +76,13 @@ describe('compareFindings', () => {
 });
 
 describe('views and drafts', () => {
-  const runs = {
-    codex: run(result(finding('a.ts', 3, 'low', 'minor wording'), finding('b.ts', 1, 'high', 'only here'))),
-    claude: run(result(finding('a.ts', 4, 'high', 'serious wording'))),
-  };
+  const runs = runsFor(
+    [
+      job('codex', { result: result(finding('a.ts', 3, 'low', 'minor wording'), finding('b.ts', 1, 'high', 'only here')) }),
+      job('claude', { result: result(finding('a.ts', 4, 'high', 'serious wording')) }),
+    ],
+    { ...ref, owner: 'o' }
+  );
 
   it('chooses a view that has something to show', () => {
     expect(resolveView('compare', runs, 'claude')).toBe('compare');
@@ -99,74 +103,21 @@ describe('views and drafts', () => {
   });
 
   it('stores a real review with a decision, or none', () => {
-    expect(reviewForDecision('codex', runs, 'claude')).toBe(runs.codex.result);
-    expect(reviewForDecision('compare', runs, 'claude')).toBe(runs.claude.result);
-    expect(reviewForDecision('compare', runs, 'antigravity')).toBe(runs.codex.result);
-    expect(reviewForDecision('claude', { ...runs, claude: run(null) }, 'claude')).toBeNull();
+    expect(reviewForDecision('codex', runs, 'claude')).toBe(runs.codex!.reviewed!.result);
+    expect(reviewForDecision('compare', runs, 'claude')).toBe(runs.claude!.reviewed!.result);
+    expect(reviewForDecision('compare', runs, 'antigravity')).toBe(runs.codex!.reviewed!.result);
+    expect(reviewForDecision('claude', { ...runs, claude: { job: job('claude', { state: 'failed' }), reviewed: null } }, 'claude')).toBeNull();
     expect(reviewForDecision(null, {}, 'claude')).toBeNull();
   });
 
-  it('flags results older than the pull request', () => {
-    expect(isOutdated(runs.codex, { lastUpdated: new Date(2000).toISOString() })).toBe(true);
-    expect(isOutdated(runs.codex, { lastUpdated: new Date(500).toISOString() })).toBe(false);
-  });
-});
-
-describe('AI store', () => {
-  const pr = { repoOwner: 'o', repoName: 'r', prNumber: 1, targetBranch: 'main' };
-  const listeners = new Set<(event: any) => void>();
-  const pending = new Map<string, { resolve: (r: ReviewResult) => void; reject: (e: Error) => void }>();
-  const api = {
-    runAIReview: vi.fn((_o, _r, _n, _b, tool: string) =>
-      new Promise<ReviewResult>((resolve, reject) => void pending.set(tool, { resolve, reject }))
-    ),
-    cancelAIReview: vi.fn(async (_o, _r, _n, tool: string) => pending.get(tool)!.reject(new Error('Codex was cancelled.'))),
-    playBeep: vi.fn(async () => {}),
-    onReviewLog: (callback: (event: any) => void) => {
-      listeners.add(callback);
-      return () => listeners.delete(callback);
-    },
-  };
-  const runs = () => useAiStore.getState().runs['o/r/1'];
-  const emit = (event: object) => listeners.forEach((listener) => listener({ owner: 'o', repo: 'r', prNumber: 1, ...event }));
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    pending.clear();
-    vi.stubGlobal('window', { electronAPI: api });
-    useAiStore.setState({ runs: {} });
-  });
-
-  it('keeps logs and results of parallel runs apart', async () => {
-    const { runReview } = useAiStore.getState();
-    const both = [runReview(pr, 'codex'), runReview(pr, 'claude')];
-    emit({ tool: 'codex', chunk: 'one' });
-    emit({ tool: 'claude', chunk: 'two' });
-    emit({ tool: 'codex', prNumber: 2, chunk: 'other PR' });
-    await runReview(pr, 'codex');
-    expect(api.runAIReview).toHaveBeenCalledTimes(2);
-    expect([runs().codex?.logs, runs().claude?.logs]).toEqual(['one', 'two']);
-
-    pending.get('codex')!.resolve(result(finding('a', 1)));
-    pending.get('claude')!.reject(new Error('not signed in'));
-    await Promise.all(both);
-    expect(runs()).toMatchObject({ codex: { status: 'done' }, claude: { status: 'failed', error: 'not signed in' } });
-    expect(finishedReviews(runs()).map((r) => r.tool)).toEqual(['codex']);
-    expect(listeners.size).toBe(0);
-  });
-
-  it('keeps the earlier result when a repeated run is cancelled', async () => {
-    const { runReview, cancelReview } = useAiStore.getState();
-    const first = runReview(pr, 'codex');
-    pending.get('codex')!.resolve(result());
-    await first;
-    await cancelReview(pr, 'codex');
-    expect(api.cancelAIReview).not.toHaveBeenCalled();
-
-    const second = runReview(pr, 'codex');
-    await cancelReview(pr, 'codex');
-    await second;
-    expect(runs().codex).toMatchObject({ status: 'cancelled', error: null, result: { summary: 'Summary.' } });
+  it('keeps the earlier result behind a newer run and ignores cancelled ones', () => {
+    const old = job('codex', { id: 'old', result: result(finding('a', 1)) });
+    const failed = job('codex', { id: 'new', state: 'failed', queuedAt: '2026-01-02T00:00:00Z' });
+    const cancelled = job('codex', { id: 'gone', state: 'cancelled', queuedAt: '2026-01-03T00:00:00Z' });
+    expect(runsFor([cancelled, failed, old], ref).codex).toEqual({ job: failed, reviewed: old });
+    expect(runsFor([cancelled], ref)).toEqual({});
+    expect(runsFor([old], { ...ref, number: 2 })).toEqual({});
+    expect(finishedReviews(runsFor([old, failed], ref)).map((review) => review.tool)).toEqual(['codex']);
   });
 });
 
@@ -177,7 +128,8 @@ it('sends chat questions to the chosen tool and ignores answers to others', asyn
   vi.stubGlobal('window', {
     electronAPI: {
       askAssistant,
-      fetchPRDetails: async () => ({ id: 'o/r/1', repoOwner: 'o', repoName: 'r', prNumber: 1 }),
+      loadReview: async () => ({ pullRequest: { id: 'o/r/1', repoOwner: 'o', repoName: 'r', prNumber: 1 } }),
+      getLocalPath: async () => null,
       onAssistantResponse: (callback: any) => {
         listener = callback;
         return () => {};
@@ -185,7 +137,6 @@ it('sends chat questions to the chosen tool and ignores answers to others', asyn
     },
   });
   await useCabinStore.getState().fetchAndSetActivePR('o', 'r', 1);
-  useCabinStore.setState((s) => ({ activeReview: { ...s.activeReview, localPath: '/r' } }));
   const active = () => useCabinStore.getState().activeReview;
 
   const sent = useCabinStore.getState().sendChatMessage('Why?', 'ctx', 'claude');

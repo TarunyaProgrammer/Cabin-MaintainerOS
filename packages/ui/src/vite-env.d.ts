@@ -5,6 +5,7 @@ import {
   AutomationRule,
   ContributorPolicy,
   ContributorSnapshot,
+  DiscussionSummary,
   AiLogEvent,
   AiToolId,
   AiToolStatus,
@@ -21,14 +22,18 @@ import {
   Note,
   PinnedPullRef,
   PublicSettings,
+  PullRequest,
   Repository,
-  ReviewSession,
+  RepositoryContext,
+  ReviewJob,
   ReviewProgressEvent,
+  ReviewRequest,
   ReviewResult,
   ReviewSession,
   SavedReply,
   SettingsUpdate,
   WeeklyReport,
+  WorkerLog,
   Snooze,
   WorkspaceOverview,
   WorkspacePrefs,
@@ -42,20 +47,27 @@ export interface ElectronAPI {
   deleteRepository: (id: string) => Promise<void>;
   getReviewSessions: () => Promise<ReviewSession[]>;
   fetchPendingReviews: (force?: boolean) => Promise<any[]>;
-  prepareReview: (
+  getReviewJobs(): Promise<ReviewJob[]>;
+  queueReviews(requests: ReviewRequest[], options?: { tool?: AiToolId; first?: boolean }): Promise<ReviewJob[]>;
+  cancelReviewJobs(ids: string[]): Promise<void>;
+  retryReviewJob(id: string): Promise<void>;
+  markReviewJobsSeen(ids: string[]): Promise<void>;
+  onReviewJobsUpdated(cb: (jobs: ReviewJob[]) => void): () => void;
+  onOpenReviews(cb: () => void): () => void;
+  loadReview(
     owner: string,
     repo: string,
-    prNumber: number,
-    targetBranch: string
-  ) => Promise<any>;
-  runAIReview: (
-    owner: string,
-    repo: string,
-    prNumber: number,
-    targetBranch: string,
-    tool?: AiToolId
-  ) => Promise<ReviewResult>;
-  cancelAIReview: (owner: string, repo: string, prNumber: number, tool: AiToolId) => Promise<void>;
+    prNumber: number
+  ): Promise<{
+    pullRequest: PullRequest;
+    headSha: string;
+    discussionSummary: DiscussionSummary;
+    repositoryContext: RepositoryContext;
+    workerLogs: WorkerLog[];
+  }>;
+  /** Slow. Reports through onReviewProgress. */
+  prepareLocalCopy(owner: string, repo: string, prNumber: number): Promise<{ localPath: string }>;
+  getLocalPath(owner: string, repo: string): Promise<string | null>;
   detectAiTools: () => Promise<AiToolStatus[]>;
   submitDecision: (
     owner: string,
@@ -76,7 +88,7 @@ export interface ElectronAPI {
   openLocalFolder: (owner: string, repo: string) => Promise<void>;
   playBeep: () => Promise<void>;
   onReviewProgress: (callback: (event: ReviewProgressEvent) => void) => () => void;
-  onReviewLog: (callback: (event: AiLogEvent) => void) => () => void;
+  onReviewLog: (callback: (event: AiLogEvent & { jobId: string }) => void) => () => void;
   onPendingReviewsUpdated: (callback: (prs: any[]) => void) => () => void;
   onSyncError: (callback: (message: string) => void) => () => void;
   askAssistant: (owner: string, repo: string, prNumber: number, question: string, context: string, tool?: AiToolId) => Promise<string>;

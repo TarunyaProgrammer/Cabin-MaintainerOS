@@ -37,7 +37,16 @@ export const isSamePullRequest = (
   item.repoName.toLowerCase() === ref.repo.toLowerCase();
 
 const INBOX_PATH = '/inbox';
-const BACK_PATHS: readonly unknown[] = [INBOX_PATH, '/dashboard', '/history', '/queue', '/contributors'];
+const BACK_PATHS: readonly unknown[] = [
+  INBOX_PATH,
+  '/dashboard',
+  '/history',
+  '/queue',
+  '/contributors',
+  '/repos',
+  '/automation',
+  '/settings',
+];
 
 /** Router state for links to a review, so the review page can lead back to where it was opened. */
 export const fromInbox = { from: INBOX_PATH };

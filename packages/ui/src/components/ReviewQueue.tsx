@@ -16,13 +16,17 @@ import {
 } from 'lucide-react';
 import type { CheckStatus, PullRequest } from '@cabin/shared';
 import { useNow } from '../hooks';
+import { itemRef, pullRef } from '../lib/ai';
 import { openOnGitHub } from '../lib/github';
-import { relativeAge } from '../lib/inbox';
+import { itemKey, relativeAge } from '../lib/inbox';
 import { groupByRepository, sortReviews, type SortBy } from '../lib/queue';
 import { reviewPath } from '../lib/routes';
 import { useCabinStore } from '../store';
 import { ResolveLocallyDialog } from './ResolveLocallyDialog';
-import { Avatar } from './ui/Avatar';
+import { ReviewHint } from './review-jobs/ReviewHint';
+import { SelectableAvatar } from './review-jobs/SelectableAvatar';
+import { SelectionBar } from './review-jobs/SelectionBar';
+import { toggleOnKey, useReviewSelection, type RowSelection } from './review-jobs/useReviewSelection';
 import { EmptyState } from './ui/EmptyState';
 
 const STATUS_ICONS: Record<CheckStatus, LucideIcon> = { passed: Check, failed: X, pending: CircleDashed, unknown: Minus };
@@ -41,11 +45,7 @@ const MERGE_TEXT: Record<CheckStatus, string> = {
   unknown: 'Conflicts unknown',
 };
 
-const AI_TEXT: Partial<Record<PullRequest['aiStatus'], string>> = {
-  reviewing: 'AI review running',
-  ready: 'AI review ready',
-  error: 'AI review failed',
-};
+const refOf = (review: PullRequest) => itemRef(pullRef(review));
 
 const Status: React.FC<{ status: CheckStatus; text: string }> = ({ status, text }) => {
   const Icon = STATUS_ICONS[status];
@@ -57,13 +57,26 @@ const Status: React.FC<{ status: CheckStatus; text: string }> = ({ status, text 
   );
 };
 
-const QueueRow: React.FC<{ review: PullRequest; now: number; onResolve: () => void }> = ({ review, now, onResolve }) => {
+interface QueueRowProps {
+  review: PullRequest;
+  now: number;
+  selection: RowSelection;
+  onResolve: () => void;
+}
+
+const QueueRow: React.FC<QueueRowProps> = ({ review, now, selection, onResolve }) => {
   const navigate = useNavigate();
   const name = `${review.repositoryId} #${review.prNumber}`;
-  const open = () => navigate(reviewPath(review.repoOwner, review.repoName, review.prNumber));
+  const ref = useMemo(() => refOf(review), [review]);
+  const open = () => navigate(reviewPath(review.repoOwner, review.repoName, review.prNumber), { state: { from: '/queue' } });
   return (
-    <li className="flex items-center gap-4 px-5 py-3.5 first:rounded-t-panel last:rounded-b-panel hover:bg-surface">
-      <Avatar login={review.author} url={review.authorAvatarUrl} size={32} />
+    <li
+      onKeyDown={(event) => toggleOnKey(event, selection)}
+      className={`group/row flex items-center gap-4 px-5 py-3.5 first:rounded-t-panel last:rounded-b-panel hover:bg-surface ${
+        selection.checked ? 'bg-surface' : ''
+      }`}
+    >
+      <SelectableAvatar login={review.author} url={review.authorAvatarUrl} name={name} selection={selection} />
       <div className="min-w-0 flex-1 space-y-0.5">
         <button type="button" onClick={open} className="ui-focus line-clamp-2 break-words rounded text-left text-sm text-zinc-900 underline-offset-4 hover:underline">
           <bdi>{review.title}</bdi>
@@ -74,7 +87,7 @@ const QueueRow: React.FC<{ review: PullRequest; now: number; onResolve: () => vo
           <time dateTime={review.requestedDate}>requested {relativeAge(review.requestedDate, now)}</time>
           <Status status={review.ciStatus} text={CI_TEXT[review.ciStatus]} />
           <Status status={review.mergeConflictStatus} text={MERGE_TEXT[review.mergeConflictStatus]} />
-          {AI_TEXT[review.aiStatus] && <span>{AI_TEXT[review.aiStatus]}</span>}
+          <ReviewHint item={ref} />
           {review.labels.slice(0, 3).map((label) => (
             <span key={label} className="rounded-full border border-zinc-400 px-2 leading-[18px]">
               {label}
@@ -119,6 +132,17 @@ export const ReviewQueue: React.FC = () => {
     [reviews, sortBy]
   );
 
+  const rows = useMemo(() => {
+    const visible = grouped
+      ? groupByRepository(pending).flatMap(([id, items]) => (collapsed.has(id) ? [] : items))
+      : pending;
+    return visible.map((review) => ({
+      key: itemKey(refOf(review)),
+      request: { ref: refOf(review), title: review.title, author: review.author },
+    }));
+  }, [pending, grouped, collapsed]);
+  const selection = useReviewSelection(rows);
+
   if (!settings.hasGithubToken) {
     return (
       <EmptyState
@@ -142,7 +166,13 @@ export const ReviewQueue: React.FC = () => {
   const list = (items: PullRequest[]) => (
     <ul className="ui-panel divide-y divide-zinc-200">
       {items.map((review) => (
-        <QueueRow key={review.id} review={review} now={now} onResolve={() => setResolving(review)} />
+        <QueueRow
+          key={review.id}
+          review={review}
+          now={now}
+          selection={selection.forRow(itemKey(refOf(review)))}
+          onResolve={() => setResolving(review)}
+        />
       ))}
     </ul>
   );
@@ -213,6 +243,7 @@ export const ReviewQueue: React.FC = () => {
         </button>
       </div>
       {content()}
+      <SelectionBar requests={selection.requests} onClear={selection.clear} />
       {resolving && <ResolveLocallyDialog review={resolving} onClose={() => setResolving(null)} />}
     </div>
   );

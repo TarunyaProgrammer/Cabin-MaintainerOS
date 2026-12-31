@@ -15,6 +15,11 @@ export const APPROVE_DRAFT = 'Looks good to me.';
 export const REQUEST_CHANGES_DRAFT =
   'Thanks for the pull request. Some issues need to be resolved before it can be merged:\n\n';
 
+export const SIGN_OFF_DRAFT =
+  'Please sign off your commits using standard developer certificate of origin format (DCO).\n\nUse: `git commit -s --amend` to sign your commits.';
+export const conflictsDraft = (targetBranch: string): string =>
+  `This branch has merge conflicts. Please rebase onto the latest ${targetBranch} branch and push.`;
+
 /** Editable starting text for "Request changes". It is never submitted without the maintainer. */
 export const buildReviewDraft = (result: ReviewResult): string => {
   let draft = `Thanks for the pull request. Here is a summary of the review:\n\n${stripSymbols(result.summary)}\n\n`;
@@ -49,6 +54,6 @@ export const buildAgreedDraft = (findings: ComparedFinding[]): string => {
 export const buildDraftForView = (view: AiView | null, runs: AiRuns): string => {
   if (!view) return '';
   if (view === 'compare') return buildAgreedDraft(compareFindings(finishedReviews(runs)));
-  const result = runs[view]?.result;
+  const result = runs[view]?.reviewed?.result;
   return result ? buildReviewDraft(result) : '';
 };

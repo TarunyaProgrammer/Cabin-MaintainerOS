@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import type { AiToolId, AiToolPaths } from '@cabin/shared';
-import { useAiStore } from '../../ai-store';
+import { useAiToolsStore } from '../../ai-tools-store';
 import { TOOL_ACCESS, TOOL_IDS, TOOL_LABELS } from '../../lib/ai';
 
 interface AiSettingsProps {
@@ -11,7 +11,7 @@ interface AiSettingsProps {
 }
 
 export const AiSettings: React.FC<AiSettingsProps> = ({ tool, onToolChange, paths, onPathsChange }) => {
-  const { tools, detecting, detectError, detectTools } = useAiStore();
+  const { tools, detecting, detectError, detectTools } = useAiToolsStore();
 
   useEffect(() => {
     detectTools();

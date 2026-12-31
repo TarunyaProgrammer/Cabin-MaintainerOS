@@ -15,12 +15,17 @@ interface ActiveReviewState {
   loadStatus: 'loading' | 'ready' | 'not_found' | 'error';
   loadError: string | null;
   pullRequest: PullRequest | null;
+  /** Newest commit when the page was loaded. */
+  headSha: string | null;
+  loadedAt: number;
   discussionSummary: DiscussionSummary | null;
   repositoryContext: RepositoryContext | null;
   workerLogs: WorkerLog[];
-  localPath: string;
-  pipelineRunning: boolean;
-  pipelineProgress: { stepName: string; progress: number; status: string } | null;
+  /** Folder of the local copy. Null when there is none; nothing but "Open local folder" needs it. */
+  localPath: string | null;
+  /** Current step while a local copy is downloaded. */
+  copyStep: string | null;
+  copyError: string | null;
   chatMessages: ChatMessage[];
   chatLoading: boolean;
   chatStreamingResponse: string;
@@ -51,7 +56,7 @@ interface CabinStore {
   // Active Review State
   activeReview: ActiveReviewState;
   fetchAndSetActivePR: (owner: string, repo: string, prNumber: number) => Promise<void>;
-  prepareActiveReview: () => Promise<void>;
+  downloadLocalCopy: () => Promise<void>;
   resetActiveReview: () => void;
   /** Uses the default tool unless another is given. */
   sendChatMessage: (question: string, context: string, tool?: AiToolId) => Promise<void>;
@@ -74,12 +79,14 @@ const emptyActiveReview = (): ActiveReviewState => ({
   loadStatus: 'loading',
   loadError: null,
   pullRequest: null,
+  headSha: null,
+  loadedAt: 0,
   discussionSummary: null,
   repositoryContext: null,
   workerLogs: [],
-  localPath: '',
-  pipelineRunning: false,
-  pipelineProgress: null,
+  localPath: null,
+  copyStep: null,
+  copyError: null,
   chatMessages: [],
   chatLoading: false,
   chatStreamingResponse: '',
@@ -209,65 +216,47 @@ export const useCabinStore = create<CabinStore>((set, get) => {
       const generation = ++reviewGeneration;
       set({ activeReview: emptyActiveReview() });
       try {
-        const pullRequest = await window.electronAPI.fetchPRDetails(owner, repo, prNumber);
-        patchActive(generation, () =>
-          pullRequest ? { pullRequest, loadStatus: 'ready' } : { loadStatus: 'not_found' }
-        );
+        // Taken before the request, so a commit pushed during it cannot make a newer review look old.
+        const loadedAt = Date.now();
+        const loaded = await window.electronAPI.loadReview(owner, repo, prNumber);
+        patchActive(generation, () => ({ ...loaded, loadedAt, loadStatus: 'ready' }));
+        const { id, ciStatus, mergeConflictStatus } = loaded.pullRequest;
+        set((state) => ({
+          reviews: state.reviews.map((review) => (review.id === id ? { ...review, ciStatus, mergeConflictStatus } : review)),
+        }));
       } catch (err) {
         const message = errorMessage(err);
         patchActive(generation, () => ({
           loadStatus: isNotFoundError(message) ? 'not_found' : 'error',
           loadError: message,
         }));
+        return;
+      }
+      try {
+        const localPath = await window.electronAPI.getLocalPath(owner, repo);
+        patchActive(generation, () => ({ localPath }));
+      } catch (err) {
+        console.error(err);
       }
     },
 
-    prepareActiveReview: async () => {
-      const { pullRequest } = get().activeReview;
-      if (!pullRequest) return;
+    downloadLocalCopy: async () => {
+      const { pullRequest, copyStep } = get().activeReview;
+      if (!pullRequest || copyStep !== null) return;
       const generation = reviewGeneration;
+      const ref = pullRef(pullRequest);
+      patchActive(generation, () => ({ copyStep: 'Starting', copyError: null }));
 
-      patchActive(generation, () => ({
-        pipelineRunning: true,
-        pipelineProgress: { stepName: 'Initializing...', progress: 0, status: 'running' },
-      }));
-
-      const unsubscribe = window.electronAPI.onReviewProgress((pipelineProgress) => {
-        if (pullKey(pipelineProgress) !== pullKey(pullRef(pullRequest))) return;
-        patchActive(generation, () => ({ pipelineProgress }));
+      const unsubscribe = window.electronAPI.onReviewProgress((event) => {
+        if (pullKey(event) === pullKey(ref)) patchActive(generation, () => ({ copyStep: event.stepName }));
       });
 
       try {
-        const result = await window.electronAPI.prepareReview(
-          pullRequest.repoOwner,
-          pullRequest.repoName,
-          pullRequest.prNumber,
-          pullRequest.targetBranch
-        );
-
-        patchActive(generation, () => ({
-          pullRequest: result.pullRequest,
-          discussionSummary: result.discussionSummary,
-          repositoryContext: result.repositoryContext,
-          workerLogs: result.workerLogs,
-          localPath: result.localPath,
-          pipelineRunning: false,
-        }));
-
-        // Update reviews list with the prepared PR status
-        set((state) => ({
-          reviews: state.reviews.map((r) =>
-            r.id === pullRequest.id ? { ...r, ciStatus: result.pullRequest.ciStatus, mergeConflictStatus: result.pullRequest.mergeConflictStatus } : r
-          ),
-        }));
-
+        const { localPath } = await window.electronAPI.prepareLocalCopy(ref.owner, ref.repo, ref.prNumber);
+        patchActive(generation, () => ({ localPath, copyStep: null }));
         await get().loadRepositories();
-        beep();
       } catch (err) {
-        patchActive(generation, () => ({
-          pipelineRunning: false,
-          pipelineProgress: { stepName: errorMessage(err), progress: 100, status: 'failed' },
-        }));
+        patchActive(generation, () => ({ copyStep: null, copyError: errorMessage(err) }));
       } finally {
         unsubscribe();
       }
@@ -340,9 +329,9 @@ export const useCabinStore = create<CabinStore>((set, get) => {
     },
 
     sendChatMessage: async (question, context, requestedTool) => {
-      const { pullRequest, localPath } = get().activeReview;
+      const { pullRequest } = get().activeReview;
       const tool = requestedTool ?? get().settings.aiTool;
-      if (!pullRequest || !localPath || !tool) return;
+      if (!pullRequest || !tool) return;
       const generation = reviewGeneration;
 
       const addMessage = (role: ChatMessage['role'], content: string) =>

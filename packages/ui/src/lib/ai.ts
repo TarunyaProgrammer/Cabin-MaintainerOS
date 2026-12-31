@@ -1,4 +1,6 @@
-import type { AiRunRef, AiToolId, PullRequest, ReviewResult } from '@cabin/shared';
+import type { AiRunRef, AiToolId, ItemRef, PullRequest, ReviewJob, ReviewResult } from '@cabin/shared';
+import { itemKey } from './inbox';
+import { latestJobs } from './review-jobs';
 
 // Repeats the labels of @cabin/shared, because the UI imports only types from that package.
 export const TOOL_LABELS: Record<AiToolId, string> = {
@@ -16,15 +18,20 @@ export const TOOL_ACCESS: Record<AiToolId, string> = {
   antigravity: 'Runs in its own read-only sandbox in plan mode. It may still be able to read files on this Mac.',
 };
 
+/** Suggestion of a tool, as part of a sentence. */
+export const RECOMMENDATION_LABELS: Record<ReviewResult['estimatedApprovalRecommendation'], string> = {
+  approve: 'approve',
+  request_changes: 'request changes',
+  comment: 'comment only',
+  needs_manual_review: 'review by hand',
+};
+
+/** The reviews of one pull request by one tool. */
 export interface AiRun {
-  status: 'running' | 'done' | 'failed' | 'cancelled';
-  startedAt: number;
-  error: string | null;
-  logs: string;
-  /** Last good result. A later failed run keeps it. */
-  result: ReviewResult | null;
-  /** When the run that produced `result` started. */
-  resultStartedAt: number | null;
+  /** The newest job that was not cancelled. */
+  job: ReviewJob;
+  /** The newest job with a result. A later run that fails or is still going keeps it. */
+  reviewed: ReviewJob | null;
 }
 export type AiRuns = Partial<Record<AiToolId, AiRun>>;
 
@@ -42,13 +49,24 @@ export const pullRef = (pr: Pick<PullRequest, 'repoOwner' | 'repoName' | 'prNumb
   prNumber: pr.prNumber,
 });
 
+export const itemRef = ({ owner, repo, prNumber }: PullRef): ItemRef => ({ owner, repo, number: prNumber });
+
 export const pullKey = ({ owner, repo, prNumber }: PullRef): string => `${owner}/${repo}/${prNumber}`.toLowerCase();
 
 export const isSameRun = (a: AiRunRef, b: AiRunRef): boolean => a.tool === b.tool && pullKey(a) === pullKey(b);
 
+export const runsFor = (jobs: ReviewJob[], ref: ItemRef): AiRuns => {
+  const key = itemKey(ref);
+  const own = jobs.filter((job) => itemKey(job.ref) === key && job.state !== 'cancelled');
+  const reviewed = latestJobs(own.filter((job) => job.result));
+  return Object.fromEntries(
+    latestJobs(own).map((job) => [job.tool, { job, reviewed: reviewed.find(({ tool }) => tool === job.tool) ?? null }])
+  );
+};
+
 export const finishedReviews = (runs: AiRuns): ToolReview[] =>
   TOOL_IDS.flatMap((tool) => {
-    const result = runs[tool]?.result;
+    const result = runs[tool]?.reviewed?.result;
     return result ? [{ tool, result }] : [];
   });
 
@@ -70,10 +88,7 @@ export const reviewForDecision = (
   defaultTool: AiToolId | null
 ): ReviewResult | null => {
   const tool = view === 'compare' ? resolveView(null, runs, defaultTool) : view;
-  if (tool && tool !== 'compare' && runs[tool]?.result) return runs[tool].result;
+  const result = tool && tool !== 'compare' ? runs[tool]?.reviewed?.result : null;
+  if (result) return result;
   return view === 'compare' ? finishedReviews(runs)[0]?.result ?? null : null;
 };
-
-/** True when the pull request changed after the review started, so new commits may be missing from it. */
-export const isOutdated = (run: AiRun, pr: Pick<PullRequest, 'lastUpdated'>): boolean =>
-  run.resultStartedAt !== null && Date.parse(pr.lastUpdated) > run.resultStartedAt;

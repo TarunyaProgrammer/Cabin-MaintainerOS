@@ -3,7 +3,7 @@ import { Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 import { useCabinStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { buildSettingsUpdate } from '../lib/settings';
-import { useAiStore } from '../ai-store';
+import { useAiToolsStore } from '../ai-tools-store';
 import { AiSettings } from './ai/AiSettings';
 import { NotificationSettings } from './NotificationSettings';
 
@@ -78,7 +78,7 @@ export const Settings: React.FC = () => {
     const update = buildSettingsUpdate(settings, { githubToken, workspacePath, aiTool, aiToolPaths });
     if (await save(update, 'Settings saved.')) {
       resetForm();
-      if (update.aiToolPaths) useAiStore.getState().detectTools();
+      if (update.aiToolPaths) useAiToolsStore.getState().detectTools();
     }
   };
 

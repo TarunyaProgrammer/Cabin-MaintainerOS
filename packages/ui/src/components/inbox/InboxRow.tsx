@@ -5,6 +5,9 @@ import type { InboxItem } from '@cabin/shared';
 import type { PendingAction, RowResult } from '../../inbox-store';
 import { relativeAge, repositoryName } from '../../lib/inbox';
 import { fromInbox, reviewPath } from '../../lib/routes';
+import { ReviewHint } from '../review-jobs/ReviewHint';
+import { SelectableAvatar } from '../review-jobs/SelectableAvatar';
+import { toggleOnKey, type RowSelection } from '../review-jobs/useReviewSelection';
 import { Avatar } from '../ui/Avatar';
 import { NoteButton, useNote } from './NoteButton';
 import { openPullRequest } from './open-pull-request';
@@ -31,6 +34,8 @@ interface InboxRowProps {
   finished: boolean;
   /** Replaces the primary action for updates that are merged together. */
   checkbox?: { checked: boolean; disabled: boolean; onChange: () => void };
+  /** For AI reviews. Never together with `checkbox`, which merges. */
+  selection?: RowSelection;
   onSelect: () => void;
   onApprove: () => void;
   onMerge: () => void;
@@ -48,6 +53,7 @@ export const InboxRow: React.FC<InboxRowProps> = ({
   result,
   finished,
   checkbox,
+  selection,
   onSelect,
   onApprove,
   onMerge,
@@ -95,9 +101,10 @@ export const InboxRow: React.FC<InboxRowProps> = ({
         if (event.key === 'Enter' && event.target === event.currentTarget && !event.repeat) {
           navigate(path, { state: fromInbox });
         }
+        toggleOnKey(event, selection);
       }}
-      className={`flex items-start gap-4 px-5 py-3.5 scroll-mt-44 scroll-mb-4 first:rounded-t-panel last:rounded-b-panel outline-none transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink ${
-        selected ? 'bg-surface' : ''
+      className={`group/row flex items-start gap-4 px-5 py-3.5 scroll-mt-44 scroll-mb-4 first:rounded-t-panel last:rounded-b-panel outline-none transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink ${
+        selected || selection?.checked ? 'bg-surface' : ''
       }`}
     >
       {checkbox && (
@@ -106,12 +113,18 @@ export const InboxRow: React.FC<InboxRowProps> = ({
           checked={checkbox.checked}
           disabled={checkbox.disabled}
           onChange={checkbox.onChange}
-          aria-label={`Select ${name}`}
+          aria-label={`Select ${name} for merging`}
           className="ui-focus mt-0.5 h-4 w-4 shrink-0"
         />
       )}
 
-      <Avatar login={item.author} url={item.authorAvatarUrl} size={32} className="mt-0.5" />
+      {selection ? (
+        <span className="mt-0.5 inline-flex">
+          <SelectableAvatar login={item.author} url={item.authorAvatarUrl} name={name} selection={selection} />
+        </span>
+      ) : (
+        <Avatar login={item.author} url={item.authorAvatarUrl} size={32} className="mt-0.5" />
+      )}
 
       <div className="min-w-0 flex-1 space-y-0.5">
         <Link
@@ -148,6 +161,7 @@ export const InboxRow: React.FC<InboxRowProps> = ({
           {item.closingIssues.length > 0 && (
             <span>Closes {item.closingIssues.map((number) => `#${number}`).join(', ')}</span>
           )}
+          <ReviewHint item={item} headSha={item.headSha} />
         </div>
         <p className={`break-words ${item.ciStatus === 'failed' ? 'text-rose-700' : 'text-zinc-700'}`}>{item.nextActionReason}</p>
         {note && (

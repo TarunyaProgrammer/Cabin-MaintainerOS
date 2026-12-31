@@ -19,8 +19,9 @@ const deferred = <T>() => {
 };
 
 const api = {
-  fetchPRDetails: vi.fn(),
-  prepareReview: vi.fn(),
+  loadReview: vi.fn(),
+  getLocalPath: vi.fn(),
+  prepareLocalCopy: vi.fn(),
   submitDecision: vi.fn(),
   resolveReviewLocally: vi.fn(),
   addLabels: vi.fn(),
@@ -42,38 +43,48 @@ beforeEach(() => {
   api.getRepositories.mockResolvedValue([]);
   api.getReviewSessions.mockResolvedValue([]);
   api.fetchPendingReviews.mockResolvedValue([]);
-  api.fetchPRDetails.mockImplementation(async (_o: string, repo: string) => pr(repo));
+  api.loadReview.mockImplementation(async (_o: string, repo: string) => ({ pullRequest: pr(repo), workerLogs: [] }));
+  api.getLocalPath.mockResolvedValue(null);
   store().resetActiveReview();
   store().dismissError();
 });
 
 describe('active review', () => {
   it('ignores a slow response for the previous PR', async () => {
-    const slow = deferred<ReturnType<typeof pr>>();
-    api.fetchPRDetails.mockReturnValueOnce(slow.promise);
+    const slow = deferred<any>();
+    api.loadReview.mockReturnValueOnce(slow.promise);
     const first = store().fetchAndSetActivePR('o', 'a', 1);
     await store().fetchAndSetActivePR('o', 'b', 1);
-    slow.resolve(pr('a'));
+    slow.resolve({ pullRequest: pr('a'), workerLogs: [] });
     await first;
     expect(store().activeReview.pullRequest?.repoName).toBe('b');
   });
 
-  it('ignores a late preparation of the previous PR', async () => {
+  it('is ready without a local copy, and ignores a late download for the previous PR', async () => {
     const slow = deferred<any>();
-    api.prepareReview.mockReturnValueOnce(slow.promise);
+    api.prepareLocalCopy.mockReturnValueOnce(slow.promise);
     await store().fetchAndSetActivePR('o', 'a', 1);
-    const preparing = store().prepareActiveReview();
+    expect(store().activeReview).toMatchObject({ loadStatus: 'ready', localPath: null, copyStep: null });
+    expect(api.prepareLocalCopy).not.toHaveBeenCalled();
+    const downloading = store().downloadLocalCopy();
     await store().fetchAndSetActivePR('o', 'b', 1);
-    slow.resolve({ pullRequest: pr('a'), localPath: '/a', workerLogs: [] });
-    await preparing;
-    expect(store().activeReview).toMatchObject({ pullRequest: { repoName: 'b' }, localPath: '' });
+    slow.resolve({ localPath: '/a' });
+    await downloading;
+    expect(store().activeReview).toMatchObject({ pullRequest: { repoName: 'b' }, localPath: null });
+  });
+
+  it('reports a failed download without leaving the review', async () => {
+    api.prepareLocalCopy.mockRejectedValueOnce(new Error('disk full'));
+    await store().fetchAndSetActivePR('o', 'a', 1);
+    await store().downloadLocalCopy();
+    expect(store().activeReview).toMatchObject({ loadStatus: 'ready', copyStep: null, copyError: 'disk full' });
   });
 
   it('separates a missing PR from other failures', async () => {
-    api.fetchPRDetails.mockRejectedValueOnce(new Error('Not Found'));
+    api.loadReview.mockRejectedValueOnce(new Error('Not Found'));
     await store().fetchAndSetActivePR('o', 'a', 1);
     expect(store().activeReview.loadStatus).toBe('not_found');
-    api.fetchPRDetails.mockRejectedValueOnce(new Error('Bad credentials'));
+    api.loadReview.mockRejectedValueOnce(new Error('Bad credentials'));
     await store().fetchAndSetActivePR('o', 'a', 1);
     expect(store().activeReview).toMatchObject({ loadStatus: 'error', loadError: 'Bad credentials' });
   });

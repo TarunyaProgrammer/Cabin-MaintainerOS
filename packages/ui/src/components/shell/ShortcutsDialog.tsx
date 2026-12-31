@@ -19,6 +19,7 @@ const GROUPS: { title: string; rows: [string[], string][] }[] = [
       [['j'], 'Next pull request'],
       [['k'], 'Previous pull request'],
       [['Enter'], 'Open the review'],
+      [['x'], 'Select for an AI review'],
       [['r'], 'Refresh'],
     ],
   },

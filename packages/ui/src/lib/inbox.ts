@@ -1,4 +1,4 @@
-import type { ActionResult, InboxItem, ItemRef, MergeMethod, NextAction, PinnedPullRef } from '@cabin/shared';
+import type { ActionResult, InboxItem, ItemRef, MergeMethod, NextAction, PinnedPullRef, ReviewRequest } from '@cabin/shared';
 
 export const SECTION_ORDER: readonly NextAction[] = [
   'approve_ci',
@@ -29,6 +29,12 @@ export const toPinnedRef = (item: InboxItem): PinnedPullRef => ({
   repo: item.repo,
   number: item.number,
   expectedHeadSha: item.headSha,
+});
+
+export const toReviewRequest = ({ owner, repo, number, title, author }: InboxItem): ReviewRequest => ({
+  ref: { owner, repo, number },
+  title,
+  author,
 });
 
 // Both limits mirror packages/github/src/inbox*.ts, which enforces them.

@@ -6,6 +6,7 @@ import { useInboxStore } from '../inbox-store';
 import { useIssuesStore } from '../issues-store';
 import { useCabinStore } from '../store';
 import { useWorkspaceStore } from '../workspace-store';
+import { ReviewTray } from './review-jobs/ReviewTray';
 import { CommandPalette } from './shell/CommandPalette';
 import { ShortcutsDialog } from './shell/ShortcutsDialog';
 import { Sidebar } from './shell/Sidebar';
@@ -73,13 +74,14 @@ export const Layout: React.FC = () => {
                 </button>
               </div>
             )}
-            <main className="min-h-0 flex-1 scroll-fade overflow-y-auto pb-3 pl-6 pr-3 pt-2">
+            <main className="tray-space min-h-0 flex-1 scroll-fade overflow-y-auto pb-3 pl-6 pr-3 pt-2">
               <Suspense fallback={<div role="status" className="sr-only">Loading…</div>}>
                 <Outlet />
               </Suspense>
             </main>
           </div>
         </div>
+        <ReviewTray />
         {overlay === 'palette' && <CommandPalette onClose={() => setOverlay(null)} onShortcuts={openShortcuts} />}
         {overlay === 'shortcuts' && <ShortcutsDialog onClose={() => setOverlay(null)} />}
       </div>

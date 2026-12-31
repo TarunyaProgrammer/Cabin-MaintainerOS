@@ -300,6 +300,17 @@
     mask-image: linear-gradient(transparent, black 8px, black calc(100% - 10px), transparent);
   }
 
+  /* Room to scroll the end of a page out from under the review panel, which sets the size. */
+  .tray-space {
+    scroll-padding-bottom: min(var(--tray-space, 0px), 40%);
+  }
+
+  .tray-space::after {
+    content: '';
+    display: block;
+    height: var(--tray-space, 0px);
+  }
+
   .min-w-5 {
     min-width: 1.25rem;
   }
