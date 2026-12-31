@@ -7,12 +7,16 @@ import type {
   AutomationRule,
   ContributorPolicy,
   ContributorSnapshot,
+  AiLogEvent,
+  AiToolId,
+  AiToolStatus,
   InboxSnapshot,
   ItemRef,
   MergeMethod,
   PinnedPullRef,
   PublicSettings,
   Repository,
+  ReviewProgressEvent,
   ReviewResult,
   ReviewSession,
   SavedReply,
@@ -65,8 +69,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     owner: string,
     repo: string,
     prNumber: number,
-    targetBranch: string
-  ): Promise<ReviewResult> => ipcRenderer.invoke('review:run-ai', owner, repo, prNumber, targetBranch),
+    targetBranch: string,
+    tool?: AiToolId
+  ): Promise<ReviewResult> => ipcRenderer.invoke('review:run-ai', owner, repo, prNumber, targetBranch, tool),
+  cancelAIReview: (owner: string, repo: string, prNumber: number, tool: AiToolId): Promise<void> =>
+    ipcRenderer.invoke('ai:cancel', owner, repo, prNumber, tool),
+  detectAiTools: (): Promise<AiToolStatus[]> => ipcRenderer.invoke('ai:detect'),
 
   submitDecision: (
     owner: string,
@@ -99,14 +107,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   playBeep: (): Promise<void> => ipcRenderer.invoke('util:play-beep'),
 
   // Progress Logging listeners
-  onReviewProgress: (callback: (data: { stepName: string; progress: number; status: string }) => void) => {
+  onReviewProgress: (callback: (event: ReviewProgressEvent) => void) => {
     const listener = (_event: any, data: any) => callback(data);
     ipcRenderer.on('review:progress-update', listener);
     return () => ipcRenderer.removeListener('review:progress-update', listener);
   },
 
-  onReviewLog: (callback: (data: string) => void) => {
-    const listener = (_event: any, data: string) => callback(data);
+  onReviewLog: (callback: (event: AiLogEvent) => void) => {
+    const listener = (_event: any, data: AiLogEvent) => callback(data);
     ipcRenderer.on('review:log-update', listener);
     return () => ipcRenderer.removeListener('review:log-update', listener);
   },
@@ -123,16 +131,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('github:sync-error', listener);
   },
 
-  askAntigravity: (
+  askAssistant: (
     owner: string,
     repo: string,
     prNumber: number,
     question: string,
-    context: string
-  ): Promise<string> => ipcRenderer.invoke('review:chat', owner, repo, prNumber, question, context),
+    context: string,
+    tool?: AiToolId
+  ): Promise<string> => ipcRenderer.invoke('review:chat', owner, repo, prNumber, question, context, tool),
 
-  onAntigravityChatResponse: (callback: (data: string) => void) => {
-    const listener = (_event: any, data: string) => callback(data);
+  onAssistantResponse: (callback: (event: AiLogEvent) => void) => {
+    const listener = (_event: any, data: AiLogEvent) => callback(data);
     ipcRenderer.on('review:chat-log', listener);
     return () => ipcRenderer.removeListener('review:chat-log', listener);
   },

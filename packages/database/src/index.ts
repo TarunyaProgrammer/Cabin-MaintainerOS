@@ -2,14 +2,23 @@ import { open, Database } from 'sqlite';
 import sqlite3 from 'sqlite3';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Settings, Repository, ReviewSession, PullRequest } from '@cabin/shared';
+import {
+  AiToolIdSchema,
+  AiToolPathsSchema,
+  PullRequest,
+  Repository,
+  ReviewSession,
+  Settings,
+} from '@cabin/shared';
 
 /** Settings kept as readable rows. The GitHub token is stored separately, as ciphertext. */
 export type StoredSettings = Omit<Settings, 'githubToken'>;
 
 const LEGACY_TOKEN_KEY = 'githubToken';
 const ENCRYPTED_TOKEN_KEY = 'githubTokenEncrypted';
-const STORED_SETTING_KEYS = ['workspacePath', 'antigravityPath', 'theme'] as const;
+const LEGACY_AI_PATH_KEY = 'antigravityPath';
+// Older versions used these values, and an empty one, for "no tool"
+const LEGACY_AI_PLACEHOLDERS = ['', 'mock', 'demo'];
 
 function parseJson<T>(json: string | null, fallback: T): T {
   try {
@@ -119,10 +128,30 @@ export class CabinDatabase {
     if (settingsCount && settingsCount.count === 0) {
       await this.saveSettings({
         workspacePath: path.join(process.env.HOME || '', 'Cabin'),
-        antigravityPath: '',
+        aiTool: null,
+        aiToolPaths: {},
         theme: 'dark',
       });
     }
+    await this.migrateLegacyAiPath();
+  }
+
+  /** Older versions knew a single AI tool and stored only its path. */
+  private async migrateLegacyAiPath(): Promise<void> {
+    const saved = await this.getSettingValue(LEGACY_AI_PATH_KEY);
+    if (saved === null) return;
+
+    const legacyPath = saved.trim();
+    const hadTool = !LEGACY_AI_PLACEHOLDERS.includes(legacyPath.toLowerCase());
+    // A bare command name is not a valid path, but detection finds the tool without one
+    const paths = AiToolPathsSchema.safeParse({ antigravity: legacyPath });
+
+    await this.transaction(async (db) => {
+      const insert = 'INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)';
+      await db.run(insert, 'aiTool', hadTool ? 'antigravity' : '');
+      await db.run(insert, 'aiToolPaths', JSON.stringify(hadTool && paths.success ? paths.data : {}));
+      await db.run('DELETE FROM settings WHERE key = ?', LEGACY_AI_PATH_KEY);
+    });
   }
 
   private getDb(): Database<sqlite3.Database, sqlite3.Statement> {
@@ -163,15 +192,22 @@ export class CabinDatabase {
     const settings = new Map(rows.map((row) => [row.key, row.value]));
     return {
       workspacePath: settings.get('workspacePath') || path.join(process.env.HOME || '', 'Cabin'),
-      antigravityPath: settings.get('antigravityPath') || '',
+      aiTool: AiToolIdSchema.safeParse(settings.get('aiTool')).data ?? null,
+      aiToolPaths: AiToolPathsSchema.safeParse(parseJson(settings.get('aiToolPaths') ?? null, {})).data ?? {},
       theme: settings.get('theme') === 'light' ? 'light' : 'dark',
     };
   }
 
   async saveSettings(settings: Partial<StoredSettings>): Promise<void> {
+    const { workspacePath, aiTool, aiToolPaths, theme } = settings;
+    const rows = {
+      workspacePath,
+      aiTool: aiTool === null ? '' : aiTool,
+      aiToolPaths: aiToolPaths && JSON.stringify(aiToolPaths),
+      theme,
+    };
     await this.transaction(async (db) => {
-      for (const key of STORED_SETTING_KEYS) {
-        const value = settings[key];
+      for (const [key, value] of Object.entries(rows)) {
         if (value !== undefined) {
           await db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', key, value);
         }

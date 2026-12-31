@@ -1,9 +1,12 @@
 import { create } from 'zustand';
-import { PublicSettings, SettingsUpdate, Repository, PullRequest, ReviewSession, ReviewResult, DiscussionSummary, RepositoryContext, WorkerLog } from '@cabin/shared';
+import { AiToolId, PublicSettings, SettingsUpdate, Repository, PullRequest, ReviewSession, ReviewResult, DiscussionSummary, RepositoryContext, WorkerLog } from '@cabin/shared';
+import { isSameRun, pullKey, pullRef, TOOL_LABELS } from './lib/ai';
 import { errorMessage, isNotFoundError } from './lib/errors';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
+  /** The tool that answered. */
+  tool?: AiToolId;
   content: string;
   timestamp: number;
 }
@@ -16,15 +19,12 @@ interface ActiveReviewState {
   repositoryContext: RepositoryContext | null;
   workerLogs: WorkerLog[];
   localPath: string;
-  aiReviewResult: ReviewResult | null;
   pipelineRunning: boolean;
   pipelineProgress: { stepName: string; progress: number; status: string } | null;
-  aiRunning: boolean;
-  aiError: string | null;
-  aiLogs: string;
   chatMessages: ChatMessage[];
   chatLoading: boolean;
   chatStreamingResponse: string;
+  chatTool: AiToolId | null;
 }
 
 interface CabinStore {
@@ -52,12 +52,17 @@ interface CabinStore {
   activeReview: ActiveReviewState;
   fetchAndSetActivePR: (owner: string, repo: string, prNumber: number) => Promise<void>;
   prepareActiveReview: () => Promise<void>;
-  runAIReview: () => Promise<void>;
   resetActiveReview: () => void;
-  sendChatMessage: (question: string, context: string) => Promise<void>;
+  /** Uses the default tool unless another is given. */
+  sendChatMessage: (question: string, context: string, tool?: AiToolId) => Promise<void>;
 
   // These reject when GitHub or the database refuses the change, so callers must handle the error.
-  submitReviewDecision: (action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT', comment: string) => Promise<void>;
+  /** `reviewResult` is the AI review to keep in history, or null when none was used. */
+  submitReviewDecision: (
+    action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
+    comment: string,
+    reviewResult?: ReviewResult | null
+  ) => Promise<void>;
   resolveReviewLocally: (owner: string, repo: string, prNumber: number, comment: string) => Promise<void>;
   addLabels: (labels: string[]) => Promise<void>;
   removeLabel: (labelName: string) => Promise<void>;
@@ -73,15 +78,12 @@ const emptyActiveReview = (): ActiveReviewState => ({
   repositoryContext: null,
   workerLogs: [],
   localPath: '',
-  aiReviewResult: null,
   pipelineRunning: false,
   pipelineProgress: null,
-  aiRunning: false,
-  aiError: null,
-  aiLogs: '',
   chatMessages: [],
   chatLoading: false,
   chatStreamingResponse: '',
+  chatTool: null,
 });
 
 export const useCabinStore = create<CabinStore>((set, get) => {
@@ -119,7 +121,8 @@ export const useCabinStore = create<CabinStore>((set, get) => {
       hasGithubToken: false,
       secureStorageAvailable: true,
       workspacePath: '',
-      antigravityPath: '',
+      aiTool: null,
+      aiToolPaths: {},
       theme: 'dark',
     },
     repositories: [],
@@ -230,6 +233,7 @@ export const useCabinStore = create<CabinStore>((set, get) => {
       }));
 
       const unsubscribe = window.electronAPI.onReviewProgress((pipelineProgress) => {
+        if (pullKey(pipelineProgress) !== pullKey(pullRef(pullRequest))) return;
         patchActive(generation, () => ({ pipelineProgress }));
       });
 
@@ -269,39 +273,8 @@ export const useCabinStore = create<CabinStore>((set, get) => {
       }
     },
 
-    runAIReview: async () => {
-      const { pullRequest, localPath } = get().activeReview;
-      if (!pullRequest || !localPath) return;
-      const generation = reviewGeneration;
-
-      patchActive(generation, () => ({
-        aiRunning: true,
-        aiError: null,
-        aiLogs: '[Cabin] Initializing Antigravity Review Runner...\n',
-      }));
-
-      const unsubscribe = window.electronAPI.onReviewLog((chunk) => {
-        patchActive(generation, (active) => ({ aiLogs: active.aiLogs + chunk }));
-      });
-
-      try {
-        const aiReviewResult = await window.electronAPI.runAIReview(
-          pullRequest.repoOwner,
-          pullRequest.repoName,
-          pullRequest.prNumber,
-          pullRequest.targetBranch
-        );
-        patchActive(generation, () => ({ aiReviewResult, aiRunning: false }));
-        beep();
-      } catch (err) {
-        patchActive(generation, () => ({ aiError: errorMessage(err), aiRunning: false }));
-      } finally {
-        unsubscribe();
-      }
-    },
-
-    submitReviewDecision: async (action, comment) => {
-      const { pullRequest, aiReviewResult } = get().activeReview;
+    submitReviewDecision: async (action, comment, reviewResult = null) => {
+      const { pullRequest } = get().activeReview;
       if (!pullRequest) throw new Error('The pull request is not loaded.');
 
       await window.electronAPI.submitDecision(
@@ -310,7 +283,7 @@ export const useCabinStore = create<CabinStore>((set, get) => {
         pullRequest.prNumber,
         action,
         comment,
-        aiReviewResult
+        reviewResult
       );
 
       patchPullRequest(pullRequest.id, () => ({
@@ -366,35 +339,42 @@ export const useCabinStore = create<CabinStore>((set, get) => {
       set({ activeReview: emptyActiveReview() });
     },
 
-    sendChatMessage: async (question, context) => {
+    sendChatMessage: async (question, context, requestedTool) => {
       const { pullRequest, localPath } = get().activeReview;
-      if (!pullRequest || !localPath) return;
+      const tool = requestedTool ?? get().settings.aiTool;
+      if (!pullRequest || !localPath || !tool) return;
       const generation = reviewGeneration;
 
       const addMessage = (role: ChatMessage['role'], content: string) =>
         patchActive(generation, (active) => ({
-          chatMessages: [...active.chatMessages, { role, content, timestamp: Date.now() }],
+          chatMessages: [
+            ...active.chatMessages,
+            { role, content, timestamp: Date.now(), ...(role === 'assistant' && { tool }) },
+          ],
           chatLoading: role === 'user',
+          chatTool: tool,
           chatStreamingResponse: '',
         }));
 
       addMessage('user', question);
 
-      const unsubscribe = window.electronAPI.onAntigravityChatResponse((chunk) => {
-        patchActive(generation, (active) => ({ chatStreamingResponse: active.chatStreamingResponse + chunk }));
+      const unsubscribe = window.electronAPI.onAssistantResponse((event) => {
+        if (!isSameRun(event, { ...pullRef(pullRequest), tool })) return;
+        patchActive(generation, (active) => ({ chatStreamingResponse: active.chatStreamingResponse + event.chunk }));
       });
 
       try {
-        const fullResponse = await window.electronAPI.askAntigravity(
+        const fullResponse = await window.electronAPI.askAssistant(
           pullRequest.repoOwner,
           pullRequest.repoName,
           pullRequest.prNumber,
           question,
-          context
+          context,
+          tool
         );
-        addMessage('assistant', fullResponse || get().activeReview.chatStreamingResponse);
+        addMessage('assistant', fullResponse);
       } catch (err) {
-        addMessage('assistant', `Error communicating with Antigravity: ${errorMessage(err)}`);
+        addMessage('assistant', `${TOOL_LABELS[tool]} could not answer: ${errorMessage(err)}`);
       } finally {
         unsubscribe();
       }

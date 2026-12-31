@@ -105,7 +105,8 @@ describe('saving', () => {
   it('keeps the token when omitted and removes it when empty', async () => {
     const service = new SettingsService(db, fakeStorage());
     await service.save({ githubToken: TOKEN });
-    await service.save({ antigravityPath: '/bin/tool' });
+    await service.save({ aiTool: 'codex', aiToolPaths: { codex: '/bin/tool' } });
+    expect(await service.getPublicSettings()).toMatchObject({ aiTool: 'codex', aiToolPaths: { codex: '/bin/tool' } });
     expect(await service.getToken()).toBe(TOKEN);
     await service.save({ githubToken: '' });
     expect(await service.getToken()).toBe('');

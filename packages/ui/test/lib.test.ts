@@ -60,17 +60,24 @@ describe('buildSettingsUpdate', () => {
     hasGithubToken: true,
     secureStorageAvailable: true,
     workspacePath: '/w',
-    antigravityPath: '/a',
+    aiTool: 'antigravity',
+    aiToolPaths: { antigravity: '/a' },
     theme: 'dark',
   };
 
+  const form = { githubToken: '', workspacePath: '/w', aiTool: current.aiTool, aiToolPaths: current.aiToolPaths };
+
   it('leaves out the token unless one was typed', () => {
-    expect(buildSettingsUpdate(current, { githubToken: '  ', workspacePath: '/w', antigravityPath: '' })).toEqual({
-      antigravityPath: '',
+    expect(buildSettingsUpdate(current, { ...form, githubToken: '  ' })).toEqual({});
+    expect(buildSettingsUpdate(current, { ...form, githubToken: ' t ' })).toEqual({ githubToken: 't' });
+  });
+
+  it('sends changed AI settings, without blank paths', () => {
+    expect(buildSettingsUpdate(current, { ...form, aiTool: null })).toEqual({ aiTool: null });
+    expect(buildSettingsUpdate(current, { ...form, aiToolPaths: { antigravity: ' ', codex: ' /c ' } })).toEqual({
+      aiToolPaths: { codex: '/c' },
     });
-    expect(buildSettingsUpdate(current, { githubToken: ' t ', workspacePath: '/w', antigravityPath: '/a' })).toEqual({
-      githubToken: 't',
-    });
+    expect(buildSettingsUpdate(current, { ...form, aiToolPaths: { antigravity: '' } })).toEqual({ aiToolPaths: {} });
   });
 });
 

@@ -3,6 +3,8 @@ import { Settings as SettingsIcon, Save, Eye, EyeOff, ShieldCheck, AlertCircle }
 import { useCabinStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { buildSettingsUpdate } from '../lib/settings';
+import { useAiStore } from '../ai-store';
+import { AiSettings } from './ai/AiSettings';
 
 const labelClass = 'text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1';
 
@@ -10,7 +12,8 @@ export const Settings: React.FC = () => {
   const { settings, loadSettings, saveSettings } = useCabinStore();
   const [githubToken, setGithubToken] = useState('');
   const [workspacePath, setWorkspacePath] = useState('');
-  const [antigravityPath, setAntigravityPath] = useState('');
+  const [aiTool, setAiTool] = useState(settings.aiTool);
+  const [aiToolPaths, setAiToolPaths] = useState(settings.aiToolPaths);
   const [showToken, setShowToken] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
@@ -22,14 +25,15 @@ export const Settings: React.FC = () => {
   const { hasGithubToken, secureStorageAvailable } = settings;
   const showTokenInput = !hasGithubToken || replacing;
 
-  const resetPaths = () => {
+  const resetForm = () => {
     const current = useCabinStore.getState().settings;
     setWorkspacePath(current.workspacePath);
-    setAntigravityPath(current.antigravityPath);
+    setAiTool(current.aiTool);
+    setAiToolPaths(current.aiToolPaths);
   };
 
   useEffect(() => {
-    loadSettings().then(resetPaths);
+    loadSettings().then(resetForm);
     return () => clearTimeout(successTimer.current);
   }, []);
 
@@ -66,8 +70,11 @@ export const Settings: React.FC = () => {
       setSaveError('The workspace directory cannot be empty.');
       return;
     }
-    const update = buildSettingsUpdate(settings, { githubToken, workspacePath, antigravityPath });
-    if (await save(update, 'Settings saved successfully!')) resetPaths();
+    const update = buildSettingsUpdate(settings, { githubToken, workspacePath, aiTool, aiToolPaths });
+    if (await save(update, 'Settings saved successfully!')) {
+      resetForm();
+      if (update.aiToolPaths) useAiStore.getState().detectTools();
+    }
   };
 
   return (
@@ -78,7 +85,7 @@ export const Settings: React.FC = () => {
           <SettingsIcon className="h-5 w-5 text-zinc-500" />
           Settings
         </h1>
-        <p className="text-xs text-zinc-500">Configure local credentials, workspace directories, and AI executables.</p>
+        <p className="text-xs text-zinc-500">Configure local credentials, workspace directories, and AI tools.</p>
       </div>
 
       <form onSubmit={handleSave} className="ui-card p-8 space-y-6">
@@ -180,22 +187,7 @@ export const Settings: React.FC = () => {
           </p>
         </div>
 
-        {/* Antigravity executable path */}
-        <div className="space-y-2">
-          <label htmlFor="antigravity-path" className={labelClass}>Antigravity Executable Path (Optional)</label>
-          <input
-            id="antigravity-path"
-            type="text"
-            value={antigravityPath}
-            onChange={(e) => setAntigravityPath(e.target.value)}
-            aria-describedby="antigravity-path-help"
-            placeholder="/usr/local/bin/antigravity"
-            className="ui-input w-full px-4 py-3 text-xs font-mono text-zinc-800 focus:outline-none"
-          />
-          <p id="antigravity-path-help" className="text-[10px] text-zinc-500 pl-1">
-            Path of the Antigravity CLI. Only needed for AI reviews; leave it empty to review without AI.
-          </p>
-        </div>
+        <AiSettings tool={aiTool} onToolChange={setAiTool} paths={aiToolPaths} onPathsChange={setAiToolPaths} />
 
         {/* Save and feedback button */}
         <div className="flex items-center gap-3 border-t border-zinc-200 pt-4 mt-6 select-none">

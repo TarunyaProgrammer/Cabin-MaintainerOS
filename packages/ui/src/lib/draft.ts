@@ -1,4 +1,6 @@
 import type { Finding, ReviewResult } from '@cabin/shared';
+import { finishedReviews, type AiRuns, type AiView } from './ai';
+import { compareFindings, type ComparedFinding } from './compare';
 
 const stripSymbols = (text: string): string =>
   text.replace(
@@ -32,4 +34,21 @@ export const buildReviewDraft = (result: ReviewResult): string => {
     for (const f of minor) draft += findingLine(f);
   }
   return draft;
+};
+
+/** Draft from the findings that two or more tools reported. Empty when there are none. */
+export const buildAgreedDraft = (findings: ComparedFinding[]): string => {
+  const agreed = findings.filter((f) => f.agreed);
+  if (agreed.length === 0) return '';
+  const items = agreed.map(({ severity, reports }) =>
+    findingLine((reports.find(({ finding }) => finding.severity === severity) ?? reports[0]).finding)
+  );
+  return `Thanks for the pull request. Please look at these points:\n\n${items.join('')}`;
+};
+
+export const buildDraftForView = (view: AiView | null, runs: AiRuns): string => {
+  if (!view) return '';
+  if (view === 'compare') return buildAgreedDraft(compareFindings(finishedReviews(runs)));
+  const result = runs[view]?.result;
+  return result ? buildReviewDraft(result) : '';
 };

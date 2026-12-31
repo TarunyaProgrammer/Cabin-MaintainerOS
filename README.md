@@ -66,9 +66,9 @@ Cabin is designed as a **clean monorepo desktop application** utilizing **Electr
 
 ### Why Electron + React?
 * **Zero Browser Sandboxing Limits**: The browser cannot execute terminal commands or clone repositories. Electron's main process handles all high-privilege tasks.
-* **Private and Secure**: Your source code, credentials, and API tokens never leave your machine.
+* **Private and Secure**: Credentials stay on your machine. Code leaves it only for GitHub, and for the AI tool you choose when you ask it for a review.
 * **No Server Costs or Complex Deployments**: Database operations use SQLite locally inside your home directory.
-* **Flexible CLI Integration**: Spawning the Antigravity CLI, `git`, or other linters uses Node.js `child_process.spawn()`.
+* **Flexible CLI Integration**: Spawning AI command-line tools, `git`, or other linters uses Node.js `child_process.spawn()`.
 
 ---
 
@@ -89,7 +89,7 @@ Dev/
     ├── git/                        # simple-git wrapper for repository checkouts
     ├── workers/                    # Pipeline workers (Git, CI, DCO, Merge, Discussion, Context)
     ├── review-engine/              # Orchestrator running pipeline workers in series
-    ├── providers/                  # AI Providers (Antigravity CLI command spawner)
+    ├── providers/                  # AI Providers (runs the Antigravity, Codex or Claude CLI)
     └── shared/                     # Zod schemas, models, and TypeScript types
 ```
 
@@ -118,12 +118,9 @@ Every worker has one responsibility, returning structured JSON reports back to t
 * **Repository Context Worker**: Scans for README rules, contributing guides, and PR templates.
 
 ### 4. AI CLI Runner (The child_process Bridge)
-Cabin connects directly to your local command-line tools. When a review is triggered, the Electron main process's `aiService` spawns the Antigravity CLI process:
-```typescript
-// Spawns: ag review --pr 218
-const process = spawn('ag', ['review', '--pr', prNumber], { cwd: repoPath });
-```
-*Outputs are streamed to the React UI in real-time, giving you console progress updates.*
+Cabin runs an AI command-line tool that you have installed and signed in to: Antigravity (`agy`), Codex (`codex`) or Claude (`claude`). Choose the default in Settings, or turn AI off. One pull request can be reviewed by several tools and compared.
+
+The tool runs in its strictest mode, in an empty directory and without your GitHub token. It gets only the diff or the question, and returns findings that Cabin validates. Nothing is posted to GitHub until you submit it.
 
 ### 5. Automated Chores & Comment Generator
 Review findings are mapped to editable markdown templates. You can click a button, preview the generated comment (optionally humanized by an LLM), and post it directly to GitHub in a single action.

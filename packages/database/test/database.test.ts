@@ -92,9 +92,43 @@ describe('settings', () => {
   });
 
   it('leaves omitted settings unchanged', async () => {
-    await db.saveSettings({ antigravityPath: '/bin/tool' });
+    await db.saveSettings({ aiTool: 'codex', aiToolPaths: { codex: '/bin/tool' } });
     await db.saveSettings({ theme: 'light' });
-    expect(await db.getSettings()).toMatchObject({ antigravityPath: '/bin/tool', theme: 'light' });
+    expect(await db.getSettings()).toMatchObject({ aiTool: 'codex', aiToolPaths: { codex: '/bin/tool' }, theme: 'light' });
+    await db.saveSettings({ aiTool: null });
+    expect(await db.getSettings()).toMatchObject({ aiTool: null, aiToolPaths: { codex: '/bin/tool' } });
+  });
+
+  it('starts with AI off', async () => {
+    expect(await db.getSettings()).toMatchObject({ aiTool: null, aiToolPaths: {} });
+  });
+
+  it.each([
+    ['/opt/agy', { aiTool: 'antigravity', aiToolPaths: { antigravity: '/opt/agy' } }],
+    ['agy', { aiTool: 'antigravity', aiToolPaths: {} }],
+    ['mock', { aiTool: null, aiToolPaths: {} }],
+    ['', { aiTool: null, aiToolPaths: {} }],
+  ])('migrates the single AI path "%s" of older versions once', async (legacyPath, expected) => {
+    const raw = await open({ filename: dbPath, driver: sqlite3.Database });
+    await raw.run("DELETE FROM settings WHERE key IN ('aiTool', 'aiToolPaths')");
+    await raw.run("INSERT INTO settings VALUES ('antigravityPath', ?)", legacyPath);
+    await db.close();
+    await db.initialize();
+    expect(await db.getSettings()).toMatchObject(expected);
+    expect(await raw.get("SELECT * FROM settings WHERE key = 'antigravityPath'")).toBeUndefined();
+    await raw.close();
+
+    await db.saveSettings({ aiTool: 'claude' });
+    await db.close();
+    await db.initialize();
+    expect((await db.getSettings()).aiTool).toBe('claude');
+  });
+
+  it('falls back to safe values when stored AI settings are damaged', async () => {
+    const raw = await open({ filename: dbPath, driver: sqlite3.Database });
+    await raw.run("INSERT OR REPLACE INTO settings VALUES ('aiTool', 'other'), ('aiToolPaths', '{')");
+    await raw.close();
+    expect(await db.getSettings()).toMatchObject({ aiTool: null, aiToolPaths: {} });
   });
 });
 

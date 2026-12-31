@@ -8,7 +8,7 @@
     "preload": "src/preload.ts",
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
-    "ipc": "src/ipc/{settings,reviews,github,inbox,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
+    "ipc": "src/ipc/{settings,reviews,ai,github,inbox,contributors,automation,util}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
     "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/review-history.ts, src/window.ts, src/validators.ts",
     "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
   },
@@ -52,7 +52,8 @@
   "packages/providers": {
     "type": "AI review process spawner",
     "file": "src/index.ts",
-    "api": "AntigravityProvider"
+    "modules": "src/runner.ts (process handling), src/prompts.ts, src/output.ts (validation), src/registry.ts (detection), src/tools/*.ts (one adapter per CLI)",
+    "api": "CliProvider, detectTools, locateTool, stopAllRuns"
   }
 }
 ```
@@ -93,14 +94,18 @@ Throttle: 5m unless forced or the token changed. A part GitHub fails to return k
 7. `RepositoryContextWorker` (95%): Extracts `README.md`, `CONTRIBUTING.md`, issue/PR markdown templates.
 Output: Unified JSON metadata payload.
 
-`prepare` and the diff for an AI review share one clone, so main runs them one at a time per `owner/repo` (`KeyedLock`).
+`prepare` and the diff for an AI review share one clone, so main runs them one at a time per `owner/repo` (`cloneLock` in `src/clones.ts`).
 
 ### AI CLI Runner
-`AntigravityProvider.review({ diff, prNumber, executablePath, onLog })` and `.chat({ prNumber, executablePath, question, context, onLog })`:
-* No simulation. An empty, `mock` or `demo` path throws an error that asks for the CLI path in Settings.
-* Main computes the diff with `GitService.getPullRequestDiff()`. The diff and chat context are passed as untrusted text.
-* Spawns the executable without a shell, in an empty temporary directory, with an allowlisted environment. The GitHub token is never passed.
-* Streams output to the frontend via `review:log-update` / `review:chat-log`.
+`packages/providers`: `CliProvider(toolId).review()/.chat()`, `detectTools(paths)`, `locateTool(id, path?)`, `stopAllRuns()`.
+* Tools: `antigravity` (`agy`), `codex`, `claude`. Each has an adapter in `src/tools/` (`CliTool`): arguments, how the prompt is passed, how the answer is read, extra variables. `src/registry.ts` lists them. To add a tool, extend `AiToolIdSchema`, `AI_TOOL_LABELS`, the registry and the UI texts in `lib/ai.ts`.
+* Shared guarantees in `src/runner.ts`, never per adapter: no shell, empty temporary working directory, environment allowlist, timeout, output cap, process-group kill. No GitHub token and no API keys are passed; tools use their own login.
+* The diff and PR text are written by contributors. `src/prompts.ts` marks them as untrusted data and caps them at 200 KB. `src/output.ts` validates every review with zod.
+* Every adapter uses the strictest mode of its CLI. `claude`: no tools. `codex`: read-only sandbox, and commands, web and connected apps disabled by feature name, because the sandbox alone still allows reading files and calling apps. `antigravity`: plan mode and sandbox, prompt in argv. Never add a flag that bypasses permissions.
+* Detection uses the custom path, else `PATH`, `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. A bad custom path is reported, never replaced.
+* `aiTool: null` means AI is off; main then refuses every run. An explicit `tool` only overrides which tool is used.
+* One review per PR and tool at a time; different tools run in parallel. Quitting the app kills all of them.
+* UI: `src/ai-store.ts` keeps runs per PR and tool. `src/lib/compare.ts` matches findings by file and nearby line. A recommendation is never submitted automatically.
 
 ### Review History
 * A submitted review stores the AI result that the UI passes in, or `null` when no AI review ran. Never invent one.
@@ -130,8 +135,10 @@ Output: Unified JSON metadata payload.
 * `getReviewSessions()` -> `db:get-review-sessions` -> `Promise<ReviewSession[]>`
 * `fetchPendingReviews(force)` -> `github:fetch-pending` -> `Promise<PullRequest[]>` (returns cached instantly, syncs in background)
 * `prepareReview(owner, repo, prNumber, targetBranch)` -> `review:prepare` -> `Promise<PipelineResult>` (`targetBranch` may be empty)
-* `runAIReview(owner, repo, prNumber, targetBranch)` -> `review:run-ai` -> `Promise<ReviewResult>` (main uses the base branch GitHub reports)
-* `askAntigravity(owner, repo, prNumber, question, context)` -> `review:chat` -> `Promise<string>`
+* `detectAiTools()` -> `ai:detect` -> `Promise<AiToolStatus[]>`
+* `runAIReview(owner, repo, prNumber, targetBranch, tool?)` -> `review:run-ai` -> `Promise<ReviewResult>` (main uses the base branch GitHub reports; default tool from settings)
+* `cancelAIReview(owner, repo, prNumber, tool)` -> `ai:cancel` -> `Promise<void>`
+* `askAssistant(owner, repo, prNumber, question, context, tool?)` -> `review:chat` -> `Promise<string>`
 * `submitDecision(owner, repo, prNumber, action, comment, reviewResult | null)` -> `github:submit-review` -> `Promise<void>`
 * `resolveReviewLocally(owner, repo, prNumber, comment)` -> `review:resolve-locally` -> `Promise<void>`
 * `fetchPRDetails(owner, repo, prNumber)` / `getRepoLabels(owner, repo)` / `getRepoAssignees(owner, repo)` -> `github:*`
@@ -148,15 +155,15 @@ Output: Unified JSON metadata payload.
 * `approveProposal(id, editedBody?)` / `dismissProposal(id)` -> `automation:approve` / `automation:dismiss` -> `Promise<AutomationProposal>` (`status: 'failed'` carries `error`)
 * `createWeeklyReport({ from, to, repositories })` -> `automation:report` -> `Promise<WeeklyReport>` (dates are `YYYY-MM-DD`, inclusive, local time)
 * `onAutomationUpdated(callback)` -> Listens to `automation:updated`.
-* `onReviewProgress(callback)` -> Listens to `review:progress-update`.
-* `onReviewLog(callback)` -> Listens to `review:log-update`.
+* `onReviewProgress(callback)` -> Listens to `review:progress-update` (`ReviewProgressEvent`, carries the PR).
+* `onReviewLog(callback)` -> Listens to `review:log-update` (`AiLogEvent`: owner, repo, prNumber, tool, chunk). Filter by all four.
 * `onPendingReviewsUpdated(callback)` -> Listens to `github:pending-updated`.
 * `getContributors()` / `refreshContributors(force)` -> `contributors:get` (cached) / `contributors:refresh` -> `Promise<ContributorSnapshot>`
 * `getContributorPolicy()` / `saveContributorPolicy(policy)` -> `contributors:get-policy` / `contributors:save-policy`
 * `assignClaim(input)` / `unassignClaim(ref, login)` -> `contributors:assign` / `contributors:unassign` -> `Promise<ActionResult>` (a refusal is `ok: false`, not an exception)
 * `onContributorsUpdated(callback)` -> Listens to `contributors:updated`.
 * `onSyncError(callback)` -> Listens to `github:sync-error`.
-* `onAntigravityChatResponse(callback)` -> Listens to `review:chat-log`.
+* `onAssistantResponse(callback)` -> Listens to `review:chat-log` (`AiLogEvent`).
 
 ## DB SCHEMA (cabin.db)
 ```sql
@@ -166,6 +173,7 @@ CREATE TABLE review_sessions (id TEXT PRIMARY KEY, pr_number INTEGER NOT NULL, r
 CREATE TABLE cached_pull_requests (id TEXT PRIMARY KEY, pr_number INTEGER NOT NULL, repository_id TEXT NOT NULL, repo_name TEXT NOT NULL, repo_owner TEXT NOT NULL, title TEXT NOT NULL, author TEXT NOT NULL, author_avatar_url TEXT, requested_date TEXT NOT NULL, labels_json TEXT NOT NULL, ci_status TEXT NOT NULL, merge_conflict_status TEXT NOT NULL, dco_status TEXT NOT NULL, last_updated TEXT NOT NULL, ai_status TEXT NOT NULL, review_status TEXT NOT NULL, branch_name TEXT NOT NULL, target_branch TEXT NOT NULL, description TEXT, assignees_json TEXT);
 ```
 
+* `settings` rows for AI: `aiTool` (empty = off) and `aiToolPaths` (JSON). The `antigravityPath` row of older versions is migrated and removed at startup.
 * `review_result_json` holds the JSON value `null` when no AI review ran.
 * Foreign keys are not enforced: history must outlive its repository row.
 * All `CabinDatabase` calls run one at a time, because they share a connection with open transactions.

@@ -1,5 +1,5 @@
 import { CabinDatabase } from '@cabin/database';
-import { PublicSettings, SettingsUpdate } from '@cabin/shared';
+import { AiToolId, AiToolPaths, PublicSettings, SettingsUpdate } from '@cabin/shared';
 
 /** The part of Electron's safeStorage used here, injectable for tests. */
 export interface SecureStorage {
@@ -40,18 +40,20 @@ export class SettingsService {
   }
 
   async getPublicSettings(): Promise<PublicSettings> {
-    const { workspacePath, antigravityPath, theme } = await this.db.getSettings();
+    const { workspacePath, aiTool, aiToolPaths, theme } = await this.db.getSettings();
     return {
       hasGithubToken: (await this.getToken()) !== '',
       secureStorageAvailable: this.secureStorage.isEncryptionAvailable(),
       workspacePath,
-      antigravityPath,
+      aiTool,
+      aiToolPaths,
       theme,
     };
   }
 
-  async getAntigravityPath(): Promise<string> {
-    return (await this.db.getSettings()).antigravityPath;
+  async getAiSettings(): Promise<{ aiTool: AiToolId | null; aiToolPaths: AiToolPaths }> {
+    const { aiTool, aiToolPaths } = await this.db.getSettings();
+    return { aiTool, aiToolPaths };
   }
 
   async save({ githubToken, ...settings }: SettingsUpdate): Promise<void> {

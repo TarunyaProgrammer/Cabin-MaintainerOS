@@ -21,7 +21,6 @@ const deferred = <T>() => {
 const api = {
   fetchPRDetails: vi.fn(),
   prepareReview: vi.fn(),
-  runAIReview: vi.fn(),
   submitDecision: vi.fn(),
   resolveReviewLocally: vi.fn(),
   addLabels: vi.fn(),
@@ -32,7 +31,6 @@ const api = {
   fetchPendingReviews: vi.fn(),
   playBeep: vi.fn(),
   onReviewProgress: vi.fn(() => () => {}),
-  onReviewLog: vi.fn(() => () => {}),
 };
 
 const store = () => useCabinStore.getState();

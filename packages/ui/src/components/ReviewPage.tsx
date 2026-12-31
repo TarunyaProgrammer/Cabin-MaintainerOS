@@ -9,7 +9,6 @@ import {
   CheckCircle,
   XCircle,
   HelpCircle,
-  Cpu,
   AlertTriangle,
   ArrowLeft,
   MessageSquare,
@@ -21,8 +20,14 @@ import { Markdown } from './Markdown';
 import { errorMessage } from '../lib/errors';
 import { safeExternalUrl } from '../lib/links';
 import { sessionDecision } from '../lib/decisions';
-import { APPROVE_DRAFT, REQUEST_CHANGES_DRAFT, buildReviewDraft } from '../lib/draft';
+import { APPROVE_DRAFT, REQUEST_CHANGES_DRAFT, buildDraftForView } from '../lib/draft';
+import { useAiStore } from '../ai-store';
+import { pullKey, resolveView, reviewForDecision, type AiRuns, type AiView } from '../lib/ai';
+import { AiReviewPanel } from './ai/AiReviewPanel';
+import { ChatPanel } from './ai/ChatPanel';
 import { isSamePullRequest, parseReviewParams, reviewBackPath, reviewPath, type PullRequestRef } from '../lib/routes';
+
+const NO_RUNS: AiRuns = {};
 
 type DecisionKind = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT' | 'RESOLVE_LOCALLY';
 
@@ -62,25 +67,26 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
   const backPath = reviewBackPath(useLocation().state);
 
   const {
+    settings,
+    loadSettings,
     history,
     activeReview,
     fetchAndSetActivePR,
     prepareActiveReview,
-    runAIReview,
     submitReviewDecision,
     addLabels,
     removeLabel,
     addAssignees,
     removeAssignees,
     resetActiveReview,
-    sendChatMessage,
     resolveReviewLocally,
     loadHistory,
     openLocalFolder
   } = useCabinStore();
 
-  const [chatExpanded, setChatExpanded] = useState(false);
-  const [chatInput, setChatInput] = useState('');
+  const aiRuns = useAiStore((state) => state.runs[pullKey(target)]) ?? NO_RUNS;
+  const [chosenView, setChosenView] = useState<AiView | null>(null);
+  const aiView = resolveView(chosenView, aiRuns, settings.aiTool);
 
   const [activeLeftTab, setActiveLeftTab] = useState<'checks' | 'discussion' | 'context'>('checks');
   const [commentDraft, setCommentDraft] = useState('');
@@ -101,15 +107,8 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
     repositoryContext,
     workerLogs,
     localPath,
-    aiReviewResult,
     pipelineRunning,
-    pipelineProgress,
-    aiRunning,
-    aiError,
-    aiLogs,
-    chatMessages = [],
-    chatLoading = false,
-    chatStreamingResponse = ''
+    pipelineProgress
   } = activeReview;
 
   // The store can still hold the previous PR during the first render of a new one.
@@ -131,6 +130,7 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
   const loadPullRequest = () => fetchAndSetActivePR(target.owner, target.repo, target.prNumber);
 
   useEffect(() => {
+    loadSettings();
     loadPullRequest();
     loadHistory();
     return () => resetActiveReview();
@@ -162,7 +162,8 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
     }
   }, [showDecisionModal]);
 
-  const aiReviewDraft = useMemo(() => (aiReviewResult ? buildReviewDraft(aiReviewResult) : ''), [aiReviewResult]);
+  const aiReviewDraft = useMemo(() => buildDraftForView(aiView, aiRuns), [aiView, aiRuns]);
+  const aiReviewResult = reviewForDecision(aiView, aiRuns, settings.aiTool);
 
   if (!pullRequest) {
     if (loadStatus === 'not_found') {
@@ -197,25 +198,16 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef }> = ({ target }) => {
     }
   };
 
-  const handleChatSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatInput.trim() || chatLoading) return;
-    
-    const question = chatInput.trim();
-    setChatInput('');
-
-    const contextStr = `
-Title: ${pullRequest?.title}
-Author: ${pullRequest?.author}
-Description: ${pullRequest?.description || 'None'}
+  const buildChatContext = () => `
+Title: ${pullRequest.title}
+Author: ${pullRequest.author}
+Description: ${pullRequest.description || 'None'}
 AI Summary Findings: ${aiReviewResult?.summary || 'None'}
 High Severity: ${JSON.stringify(aiReviewResult?.highSeverityFindings || [])}
 Medium Severity: ${JSON.stringify(aiReviewResult?.mediumSeverityFindings || [])}
 Low Severity: ${JSON.stringify(aiReviewResult?.lowSeverityFindings || [])}
 Discussion Summary: ${discussionSummary?.summary || 'None'}
 `;
-    await sendChatMessage(question, contextStr);
-  };
 
   const openDecision = (kind: DecisionKind, draft: string, chore: 'DCO' | 'REBASE' | null = null) => {
     setCommentDraft(draft);
@@ -238,7 +230,7 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
       if (showDecisionModal === 'RESOLVE_LOCALLY') {
         await resolveReviewLocally(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, commentDraft);
       } else {
-        await submitReviewDecision(showDecisionModal, commentDraft);
+        await submitReviewDecision(showDecisionModal, commentDraft, aiReviewResult);
         if (pendingChore === 'DCO') {
           localStorage.setItem(`cabin:dco-requested:${pullRequest.id}`, 'true');
         } else if (pendingChore === 'REBASE') {
@@ -621,17 +613,6 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
         <div className="col-span-5 flex flex-col ui-card p-4 min-h-0">
           <div className="flex items-center justify-between bg-zinc-50 border border-zinc-200/60 px-4 py-3 rounded-xl mb-4 select-none">
             <span className="text-xs font-bold text-zinc-700">Review Findings Report</span>
-            {aiReviewResult && (
-              <div className="flex items-center gap-3 text-xs font-mono">
-                <span>Confidence: <strong className="text-zinc-800">{aiReviewResult.confidence}%</strong></span>
-                <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase ${
-                  aiReviewResult.overallRisk === 'high' ? 'bg-rose-50 text-rose-700 border border-rose-100' :
-                  aiReviewResult.overallRisk === 'medium' ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                }`}>
-                  Risk: {aiReviewResult.overallRisk}
-                </span>
-              </div>
-            )}
           </div>
 
           <div className="flex-1 overflow-y-auto space-y-5 pr-1">
@@ -643,19 +624,6 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
                 <div className="w-48 bg-zinc-200 h-2 rounded-full overflow-hidden border border-zinc-300">
                   <div className="bg-zinc-800 h-full transition-all duration-300" style={{ width: `${pipelineProgress.progress}%` }} />
                 </div>
-              </div>
-            )}
-
-            {/* If AI is running / showing logs */}
-            {aiRunning && (
-              <div className="flex flex-col h-full space-y-3">
-                <div className="flex items-center gap-2 text-xs text-zinc-500 pl-1">
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-zinc-400" />
-                  <span>Streaming Antigravity CLI Logs...</span>
-                </div>
-                <pre className="flex-1 bg-slate-50 p-4 border border-slate-200 rounded-2xl text-[11px] font-mono text-slate-600 overflow-y-auto leading-relaxed select-text whitespace-pre-wrap">
-                  {aiLogs}
-                </pre>
               </div>
             )}
 
@@ -687,194 +655,18 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
               </div>
             )}
 
-            {/* Show AI Review Results */}
-            {localPath && !pipelineRunning && !aiRunning && (
-              <div className="space-y-6">
-                {!aiReviewResult ? (
-                  <div className="h-full flex flex-col justify-center items-center py-16 space-y-4 text-center">
-                    <Cpu className="h-10 w-10 text-indigo-500" />
-                    <p className="text-xs font-bold text-zinc-800">{aiError ? 'AI review failed' : 'AI review pending'}</p>
-                    {aiError && (
-                      <p role="alert" className="text-[11px] text-rose-700 leading-relaxed max-w-sm break-words select-text">{aiError}</p>
-                    )}
-                    <p className="text-[11px] text-zinc-500 leading-relaxed">
-                      Run the Antigravity CLI to scan files and generate structured findings.
-                    </p>
-                    <div className="flex flex-col items-center">
-                      <button 
-                        onClick={runAIReview}
-                        className="ui-button-primary flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold"
-                      >
-                        <Cpu className="h-3.5 w-3.5" />
-                        <span>Run Antigravity AI Review</span>
-                      </button>
-                      <p className="text-[9px] text-zinc-400 mt-2 text-center max-w-[260px] leading-normal">
-                        Spawns a local instance of the Antigravity CLI to scan code files for style violations, bugs, and security risks.
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-5">
-                    {/* Summary */}
-                    <div className="space-y-2">
-                      <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Analysis Summary</h4>
-                      <div className="bg-zinc-50 border border-zinc-200/50 p-4 rounded-2xl">
-                        <Markdown>{aiReviewResult.summary}</Markdown>
-                      </div>
-                    </div>
-
-                    {/* Findings list */}
-                    <div className="space-y-3">
-                      <h4 className="text-xs font-bold text-zinc-400 uppercase tracking-wider pl-1">Violations & Findings</h4>
-                      
-                      {aiReviewResult.highSeverityFindings.length === 0 && 
-                       aiReviewResult.mediumSeverityFindings.length === 0 && 
-                       aiReviewResult.lowSeverityFindings.length === 0 ? (
-                        <p className="text-xs text-zinc-500 italic pl-1">No code violations identified.</p>
-                       ) : (
-                        <div className="space-y-4 select-text">
-                          {/* High Findings */}
-                          {aiReviewResult.highSeverityFindings.map((f, i) => (
-                            <div key={`h-${i}`} className="bg-rose-50/50 border border-rose-250 p-4 rounded-2xl space-y-2">
-                              <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider text-rose-700">
-                                <span>High Severity</span>
-                                <span className="bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md font-mono text-[9px]">{f.file}{f.line ? `:${f.line}` : ''}</span>
-                              </div>
-                              <div className="text-xs text-zinc-800 leading-relaxed">
-                                <Markdown>{f.description}</Markdown>
-                              </div>
-                              {f.codeSnippet && (
-                                <pre className="text-[10px] bg-zinc-50 p-3 border border-zinc-200 rounded-xl font-mono text-zinc-600 overflow-x-auto">
-                                  {f.codeSnippet}
-                                </pre>
-                              )}
-                            </div>
-                          ))}
-
-                          {/* Medium Findings */}
-                          {aiReviewResult.mediumSeverityFindings.map((f, i) => (
-                            <div key={`m-${i}`} className="bg-amber-50/50 border border-amber-250 p-4 rounded-2xl space-y-2">
-                              <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider text-amber-700">
-                                <span>Medium Severity</span>
-                                <span className="bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md font-mono text-[9px]">{f.file}{f.line ? `:${f.line}` : ''}</span>
-                              </div>
-                              <div className="text-xs text-zinc-800 leading-relaxed">
-                                <Markdown>{f.description}</Markdown>
-                              </div>
-                            </div>
-                          ))}
-
-                          {/* Low Findings */}
-                          {aiReviewResult.lowSeverityFindings.map((f, i) => (
-                            <div key={`l-${i}`} className="bg-zinc-50 border border-zinc-200/50 p-4 rounded-2xl space-y-2">
-                              <div className="flex justify-between items-center text-[9px] font-bold uppercase tracking-wider text-zinc-500">
-                                <span>Low Severity</span>
-                                <span className="bg-zinc-100 border border-zinc-200 px-2 py-0.5 rounded-md font-mono text-[9px]">{f.file}{f.line ? `:${f.line}` : ''}</span>
-                              </div>
-                              <div className="text-xs text-zinc-800 leading-relaxed">
-                                <Markdown>{f.description}</Markdown>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+            {localPath && !pipelineRunning && (
+              <AiReviewPanel
+                pullRequest={pullRequest}
+                runs={aiRuns}
+                view={aiView}
+                onViewChange={setChosenView}
+                defaultTool={settings.aiTool}
+              />
             )}
           </div>
 
-          {/* Ask Antigravity AI Chat Panel */}
-          {localPath && aiReviewResult && (
-            <div className="mt-4 border-t border-zinc-200 pt-3 space-y-2 select-none">
-              <button
-                onClick={() => setChatExpanded(!chatExpanded)}
-                className="w-full flex items-center justify-between bg-indigo-50/50 hover:bg-indigo-50 border border-indigo-100 p-2.5 rounded-xl text-xs text-indigo-700 font-bold transition-all animate-fadeIn"
-              >
-                <div className="flex items-center gap-2">
-                  <MessageSquare className="h-4 w-4" />
-                  <span>Ask Antigravity about this PR</span>
-                </div>
-                <span className="text-[10px] bg-indigo-100 px-2 py-0.5 rounded-md text-indigo-800">
-                  {chatExpanded ? 'Collapse' : 'Expand'}
-                </span>
-              </button>
-
-              {chatExpanded && (
-                <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-3 flex flex-col space-y-3 max-h-[300px] overflow-hidden select-text animate-fadeIn">
-                  {/* Messages container */}
-                  <div className="flex-1 overflow-y-auto space-y-3 max-h-[200px] pr-1">
-                    {chatMessages.length === 0 ? (
-                      <p className="text-xs text-zinc-400 italic text-center py-4 select-none">
-                        Ask any questions about code changes, style violations, or security risks.
-                      </p>
-                    ) : (
-                      chatMessages.map((msg, idx) => (
-                        <div
-                          key={idx}
-                          className={`flex flex-col space-y-1 ${
-                            msg.role === 'user' ? 'items-end' : 'items-start'
-                          }`}
-                        >
-                          <span className="text-[9px] text-zinc-450 uppercase font-bold px-1 select-none">
-                            {msg.role === 'user' ? 'You' : 'Antigravity'}
-                          </span>
-                          <div
-                            className={`p-2.5 rounded-2xl text-xs max-w-[85%] leading-relaxed ${
-                              msg.role === 'user'
-                                ? 'bg-indigo-600 text-white font-medium shadow-sm'
-                                : 'bg-white border border-zinc-200 text-zinc-700 font-normal shadow-sm'
-                            }`}
-                          >
-                            <Markdown>{msg.content}</Markdown>
-                          </div>
-                        </div>
-                      ))
-                    )}
-
-                    {/* Chat Streaming Response */}
-                    {chatStreamingResponse && (
-                      <div className="flex flex-col space-y-1 items-start">
-                        <span className="text-[9px] text-zinc-450 uppercase font-bold px-1 select-none">
-                          Antigravity (typing)
-                        </span>
-                        <div className="p-2.5 rounded-2xl text-xs max-w-[85%] leading-relaxed bg-white border border-zinc-200 text-zinc-700 font-normal shadow-sm">
-                          <Markdown>{chatStreamingResponse}</Markdown>
-                        </div>
-                      </div>
-                    )}
-
-                    {chatLoading && !chatStreamingResponse && (
-                      <div className="flex items-center gap-1.5 text-zinc-450 text-[10px] italic pl-1 select-none">
-                        <RefreshCw className="h-3 w-3 animate-spin" />
-                        <span>Antigravity is thinking...</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Input Form */}
-                  <form onSubmit={handleChatSend} className="flex gap-2 select-none">
-                    <input
-                      type="text"
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      disabled={chatLoading}
-                      placeholder="Ask a question about the code changes..."
-                      className="flex-1 ui-input px-3 py-2 text-xs font-normal"
-                    />
-                    <button
-                      type="submit"
-                      disabled={chatLoading || !chatInput.trim()}
-                      className="ui-button-primary px-3 py-2 text-xs font-bold disabled:opacity-40"
-                    >
-                      Send
-                    </button>
-                  </form>
-                </div>
-              )}
-            </div>
-          )}
+          {localPath && settings.aiTool && <ChatPanel defaultTool={settings.aiTool} buildContext={buildChatContext} />}
         </div>
 
         {/* RIGHT COLUMN: Review Chores & Actions Sidebar (3 cols) */}

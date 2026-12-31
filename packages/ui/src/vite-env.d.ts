@@ -5,12 +5,17 @@ import {
   AutomationRule,
   ContributorPolicy,
   ContributorSnapshot,
+  AiLogEvent,
+  AiToolId,
+  AiToolStatus,
   InboxSnapshot,
   ItemRef,
   MergeMethod,
   PinnedPullRef,
   PublicSettings,
   Repository,
+  ReviewSession,
+  ReviewProgressEvent,
   ReviewResult,
   ReviewSession,
   SavedReply,
@@ -36,8 +41,11 @@ export interface ElectronAPI {
     owner: string,
     repo: string,
     prNumber: number,
-    targetBranch: string
+    targetBranch: string,
+    tool?: AiToolId
   ) => Promise<ReviewResult>;
+  cancelAIReview: (owner: string, repo: string, prNumber: number, tool: AiToolId) => Promise<void>;
+  detectAiTools: () => Promise<AiToolStatus[]>;
   submitDecision: (
     owner: string,
     repo: string,
@@ -56,12 +64,12 @@ export interface ElectronAPI {
   openExternal: (url: string) => Promise<void>;
   openLocalFolder: (owner: string, repo: string) => Promise<void>;
   playBeep: () => Promise<void>;
-  onReviewProgress: (callback: (data: { stepName: string; progress: number; status: string }) => void) => () => void;
-  onReviewLog: (callback: (data: string) => void) => () => void;
+  onReviewProgress: (callback: (event: ReviewProgressEvent) => void) => () => void;
+  onReviewLog: (callback: (event: AiLogEvent) => void) => () => void;
   onPendingReviewsUpdated: (callback: (prs: any[]) => void) => () => void;
   onSyncError: (callback: (message: string) => void) => () => void;
-  askAntigravity: (owner: string, repo: string, prNumber: number, question: string, context: string) => Promise<string>;
-  onAntigravityChatResponse: (callback: (data: string) => void) => () => void;
+  askAssistant: (owner: string, repo: string, prNumber: number, question: string, context: string, tool?: AiToolId) => Promise<string>;
+  onAssistantResponse: (callback: (event: AiLogEvent) => void) => () => void;
   resolveReviewLocally: (owner: string, repo: string, prNumber: number, commentText: string) => Promise<void>;
   /** Cached, no network. */
   getInbox(): Promise<InboxSnapshot>;

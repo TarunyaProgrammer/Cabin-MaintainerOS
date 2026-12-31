@@ -5,6 +5,7 @@ import * as fs from 'fs';
 // Import Cabin services
 import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
+import { stopAllRuns } from '@cabin/providers';
 import { InboxService } from './inbox-service';
 import { ContributorService } from './contributor-service';
 import { registerIpcHandlers } from './ipc';
@@ -171,6 +172,9 @@ if (!app.requestSingleInstanceLock()) {
     app.quit();
   });
 }
+
+// AI tools run in their own process groups, so they would outlive the app
+app.on('will-quit', stopAllRuns);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

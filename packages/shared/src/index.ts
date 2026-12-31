@@ -7,11 +7,63 @@ export type CheckStatus = 'passed' | 'failed' | 'pending' | 'unknown';
 export type ReviewStatus = 'pending' | 'reviewing' | 'ready' | 'error';
 export type ApprovalDecision = 'approve' | 'request_changes' | 'comment' | 'resolved_locally' | 'pending';
 
+// AI review tools: command line programs installed and signed in by the user
+export const AiToolIdSchema = z.enum(['antigravity', 'codex', 'claude']);
+export type AiToolId = z.infer<typeof AiToolIdSchema>;
+
+export const AI_TOOL_LABELS: Record<AiToolId, string> = {
+  antigravity: 'Antigravity',
+  codex: 'Codex',
+  claude: 'Claude',
+};
+
+export interface AiToolStatus {
+  id: AiToolId;
+  label: string;
+  path: string | null;
+  version: string | null;
+  available: boolean;
+  problem: string | null;
+}
+
+/** Identifies one AI run in log events, since several can be active at once. */
+export interface AiRunRef {
+  owner: string;
+  repo: string;
+  prNumber: number;
+  tool: AiToolId;
+}
+export interface AiLogEvent extends AiRunRef {
+  chunk: string;
+}
+
+export interface ReviewProgressEvent {
+  owner: string;
+  repo: string;
+  prNumber: number;
+  stepName: string;
+  progress: number;
+  status: string;
+}
+
+export const AiToolPathsSchema = z.partialRecord(
+  AiToolIdSchema,
+  z
+    .string()
+    .trim()
+    .max(1000)
+    .regex(/^(\/|[A-Za-z]:[\\/])/, 'The path of an AI tool must be absolute, for example /usr/local/bin/tool')
+);
+export type AiToolPaths = z.infer<typeof AiToolPathsSchema>;
+
 // Settings Schema
 export const SettingsSchema = z.object({
   githubToken: z.string().default(''),
   workspacePath: z.string().default(''),
-  antigravityPath: z.string().default(''),
+  /** Tool used unless another is picked. Null turns AI off. */
+  aiTool: AiToolIdSchema.nullable().default(null),
+  /** Executables to use instead of the detected ones. */
+  aiToolPaths: AiToolPathsSchema.default({}),
   theme: z.enum(['light', 'dark']).default('dark'),
 });
 /** Main-process only: contains the decrypted token. Never send this over IPC. */
@@ -23,7 +75,8 @@ export interface PublicSettings {
   /** False when the OS keychain is unavailable; saving a token is refused in that case. */
   secureStorageAvailable: boolean;
   workspacePath: string;
-  antigravityPath: string;
+  aiTool: AiToolId | null;
+  aiToolPaths: AiToolPaths;
   theme: 'light' | 'dark';
 }
 
@@ -32,7 +85,9 @@ export const SettingsUpdateSchema = z
   .object({
     githubToken: z.string().trim().max(500),
     workspacePath: z.string().trim().min(1).max(1000),
-    antigravityPath: z.string().trim().max(1000),
+    aiTool: AiToolIdSchema.nullable(),
+    /** Replaces all saved paths. */
+    aiToolPaths: AiToolPathsSchema,
     theme: z.enum(['light', 'dark']),
   })
   .partial()
@@ -71,6 +126,8 @@ export const ReviewResultSchema = z.object({
   filesMentioned: z.array(z.string()).default([]),
   suggestions: z.array(z.string()).default([]),
   estimatedApprovalRecommendation: z.enum(['approve', 'request_changes', 'comment', 'needs_manual_review']),
+  /** Which tool wrote the review. Missing in reviews saved by older versions. */
+  tool: AiToolIdSchema.optional(),
 });
 export type ReviewResult = z.infer<typeof ReviewResultSchema>;
 
