@@ -3,7 +3,7 @@ import type { AiToolId, ReviewResult } from './index';
 import { ItemRef, ItemRefSchema } from './maintainer';
 
 /** Order of a job's life. "ready", "failed" and "cancelled" are final. */
-export type ReviewJobState = 'waiting' | 'fetching' | 'reviewing' | 'ready' | 'failed' | 'cancelled';
+export type ReviewJobState = 'waiting' | 'fetching' | 'reviewing' | 'writing' | 'ready' | 'failed' | 'cancelled';
 
 /** One AI review of one pull request by one tool. Runs in the main process, whatever page is open. */
 export interface ReviewJob {

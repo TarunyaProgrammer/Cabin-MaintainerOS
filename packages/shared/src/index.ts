@@ -1,18 +1,17 @@
 import { z } from 'zod';
+import { AiToolId, AiToolIdSchema } from './ai-tools';
 
 export * from './maintainer';
 export * from './workspace';
 export * from './issues';
 export * from './review-jobs';
+export * from './ai-tools';
+export * from './writing';
 
 // Check & Review Status Enums
 export type CheckStatus = 'passed' | 'failed' | 'pending' | 'unknown';
 export type ReviewStatus = 'pending' | 'reviewing' | 'ready' | 'error';
 export type ApprovalDecision = 'approve' | 'request_changes' | 'comment' | 'resolved_locally' | 'pending';
-
-// AI review tools: command line programs installed and signed in by the user
-export const AiToolIdSchema = z.enum(['antigravity', 'codex', 'claude']);
-export type AiToolId = z.infer<typeof AiToolIdSchema>;
 
 export const AI_TOOL_LABELS: Record<AiToolId, string> = {
   antigravity: 'Antigravity',
@@ -115,14 +114,25 @@ export const FindingSchema = z.object({
   description: z.string(),
   severity: z.enum(['high', 'medium', 'low']),
   suggestion: z.string().optional(),
+  /** The exact code the finding is about. Findings whose quote is not in the file are dropped. */
+  quote: z.string().optional(),
+  /** The concrete case that goes wrong. */
+  consequence: z.string().optional(),
+  /** False when it depends on code the tool has not seen, so the user should check it first. */
+  sure: z.boolean().optional(),
+  /** The same point as a comment to the author, in the user's writing style. */
+  comment: z.string().optional(),
+  /** True when GitHub accepts a comment on this line, because it is part of the diff. */
+  inDiff: z.boolean().optional(),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 
 // Review Result Model
 export const ReviewResultSchema = z.object({
   summary: z.string(),
-  overallRisk: z.enum(['high', 'medium', 'low']),
-  confidence: z.number(), // Percentage (0-100)
+  /** Only in reviews made before findings were checked against the code. */
+  overallRisk: z.enum(['high', 'medium', 'low']).optional(),
+  confidence: z.number().optional(), // Percentage (0-100)
   highSeverityFindings: z.array(FindingSchema).default([]),
   mediumSeverityFindings: z.array(FindingSchema).default([]),
   lowSeverityFindings: z.array(FindingSchema).default([]),
@@ -131,6 +141,10 @@ export const ReviewResultSchema = z.object({
   estimatedApprovalRecommendation: z.enum(['approve', 'request_changes', 'comment', 'needs_manual_review']),
   /** Which tool wrote the review. Missing in reviews saved by older versions. */
   tool: AiToolIdSchema.optional(),
+  /** What the linked issue asks for and the change does not do yet. */
+  missing: z.array(z.string()).default([]),
+  /** Comments to the author for each possible decision, in the user's writing style. */
+  comments: z.object({ approve: z.string(), request_changes: z.string(), comment: z.string() }).optional(),
 });
 export type ReviewResult = z.infer<typeof ReviewResultSchema>;
 
