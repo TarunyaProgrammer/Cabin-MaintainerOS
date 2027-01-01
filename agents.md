@@ -226,12 +226,13 @@ CREATE TABLE cached_pull_requests (id TEXT PRIMARY KEY, pr_number INTEGER NOT NU
 
 ## BUILD & RUN
 ```bash
-npm install
+npm start                  # update main, install, build what changed, open the app (scripts/start.mjs)
+npm start -- --dev         # the same with live reload of packages/ui on port 5173
 npm run build:all
-npm run dev:ui
-npm run dev:desktop
-npx vitest run
+npm test
 ```
+
+`npm start` sets `CABIN_UI=built`, so `src/window.ts` loads `packages/ui/dist` instead of the Vite server. A new package must be added to `BUILD_ORDER` in `scripts/start.mjs` and to `build:all`.
 
 ## STRICT CODING CONSTRAINTS
 * No node module/electron imports in React components. Access main process state exclusively via `window.electronAPI`.

@@ -26,36 +26,19 @@ Thank you for your interest in contributing to **Cabin**! This document explains
    git clone https://github.com/<your-username>/Cabin-MaintainerOS.git
    cd Cabin-MaintainerOS
    ```
-3. **Install dependencies:**
+3. **Start Cabin:**
    ```bash
-   npm install
+   npm start
    ```
-4. **Build all packages:**
-   ```bash
-   npm run build:all
-   ```
-   > [!NOTE]
-   > Because this is a monorepo setup, modifications made inside any dependency packages in `packages/*` require compiling them (either via `npm run build:all` or by running `npm run build -w packages/<package-name>`) for the changes to take effect in Electron or UI.
+   This installs the packages, builds what changed and opens the app.
 
 ---
 
 ## Development Setup
 
-To start developing Cabin locally with hot-reloading for the frontend UI:
-
-1. **Start the Frontend UI Dev Server (Terminal 1)**
-   This runs the Vite server for the React UI:
-   ```bash
-   npm run dev:ui
-   ```
-   The UI will serve at `http://localhost:5173`.
-
-2. **Start the Electron Main Process (Terminal 2)**
-   This compiles and runs the Electron shell:
-   ```bash
-   npm run dev:desktop
-   ```
-   Electron will launch and load the UI automatically, opening Chromium DevTools alongside it.
+* **Interface (`packages/ui`)**: `npm start -- --dev` reloads the window while you edit.
+* **Everything else**: quit Cabin and run `npm start` again. It rebuilds what you changed.
+* `CABIN_DEVTOOLS=1 npm start` opens the developer tools.
 
 ---
 
