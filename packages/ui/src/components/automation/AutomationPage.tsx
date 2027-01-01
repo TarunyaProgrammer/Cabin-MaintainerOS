@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { useAutomationStore } from '../../automation-store';
 import { useCabinStore } from '../../store';
 import { isWaitingForDecision } from '../../lib/automation';
@@ -19,11 +19,15 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
+/** For links such as /automation?tab=repositories. */
+const tabFromLink = (search: string): TabId | undefined =>
+  TABS.find(({ id }) => id === new URLSearchParams(search).get('tab'))?.id;
+
 export const AutomationPage: React.FC = () => {
-  const [params] = useSearchParams();
+  const location = useLocation();
   const { loadStatus, loadError, load, check } = useAutomationStore();
   const count = useAutomationStore((state) => state.proposals.filter(isWaitingForDecision).length);
-  const [tab, setTab] = useState<TabId>(TABS.find(({ id }) => id === params.get('tab'))?.id ?? 'approvals');
+  const [tab, setTab] = useState<TabId>(tabFromLink(location.search) ?? 'approvals');
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const tabList = useRef<HTMLDivElement>(null);
 
@@ -33,6 +37,12 @@ export const AutomationPage: React.FC = () => {
     void loadRepositories();
     void check();
   }, []);
+
+  // The key changes with every click on a link, also when the address stays the same
+  useEffect(() => {
+    const linked = tabFromLink(location.search);
+    if (linked) setTab(linked);
+  }, [location.key, location.search]);
 
   const onTabKey = (e: React.KeyboardEvent) => {
     const index = TABS.findIndex(({ id }) => id === tab);
