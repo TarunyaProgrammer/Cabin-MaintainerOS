@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   ActionResult,
   AssignClaim,
+  AutoAssignment,
+  AutoAssignPreview,
   AutomationProposal,
   AutomationRule,
   ContributorPolicy,
@@ -222,7 +224,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('contributors:updated', listener);
   },
 
-  // Automation: only approveProposal changes anything on GitHub
+  // Automation rules: only approveProposal changes anything on GitHub
   getAutomation: (): Promise<{ rules: AutomationRule[]; replies: SavedReply[]; proposals: AutomationProposal[] }> =>
     ipcRenderer.invoke('automation:get'),
   saveAutomationRules: (rules: AutomationRule[]): Promise<void> => ipcRenderer.invoke('automation:save-rules', rules),
@@ -247,6 +249,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getActivity: (): Promise<ActivityStatus> => ipcRenderer.invoke('activity:get'),
   refreshActivity: (): Promise<ActivityStatus> => ipcRenderer.invoke('activity:refresh'),
   onActivityUpdated: (callback: (status: ActivityStatus) => void) => subscribe('activity:updated', callback),
+  getAutoAssignments: (): Promise<AutoAssignment[]> => ipcRenderer.invoke('auto-assign:list'),
+  undoAutoAssignment: (id: string): Promise<ActionResult> => ipcRenderer.invoke('auto-assign:undo', id),
+  previewAutoAssign: (repos: string[]): Promise<AutoAssignPreview> => ipcRenderer.invoke('auto-assign:preview', repos),
+  onAutoAssignmentsUpdated: (callback: (entries: AutoAssignment[]) => void) =>
+    subscribe('auto-assign:updated', callback),
 
   // Workspace overview and local preferences
   getWorkspace: (): Promise<WorkspaceOverview> => ipcRenderer.invoke('workspace:get'),

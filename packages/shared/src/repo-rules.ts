@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ItemRef } from './maintainer';
 
-const RepoListSchema = z
+export const RepoListSchema = z
   .array(z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/, 'Repositories must have the form owner/repository'))
   .max(1000);
 
@@ -24,7 +24,7 @@ export type RepoRulesUpdate = z.infer<typeof RepoRulesUpdateSchema>;
 const includesRepo = (names: string[], { owner, repo }: { owner: string; repo: string }) =>
   names.some((name) => name.toLowerCase() === `${owner}/${repo}`.toLowerCase());
 
-export const mayAutoAssign = (rules: RepoRules, ref: { owner: string; repo: string }): boolean =>
+export const mayAutoAssign = (rules: Pick<RepoRules, 'autoAssign'>, ref: { owner: string; repo: string }): boolean =>
   includesRepo(rules.autoAssign, ref);
 
 export const mayNotify = (rules: RepoRules, ref: { owner: string; repo: string }): boolean =>
@@ -45,5 +45,16 @@ export interface AutoAssignment {
   pullNumber?: number;
   /** One plain sentence for the user. */
   message: string;
+  /** Only on `needs_you`: the user can still assign this person, or only past the claim limit. */
+  canAssign?: 'yes' | 'over_limit';
   at: string;
+}
+
+/** What the automatic assignment would do right now. Nothing was changed on GitHub. */
+export interface AutoAssignPreview {
+  assign: { ref: ItemRef; title: string; url: string; login: string }[];
+  /** Issues where the user has to decide. */
+  needsYou: number;
+  /** Repositories GitHub did not return completely, so nothing was decided there. */
+  incomplete: string[];
 }

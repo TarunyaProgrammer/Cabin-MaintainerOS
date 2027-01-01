@@ -4,33 +4,8 @@ import type { AutomationRule } from '@cabin/shared';
 import { useAutomationStore } from '../../automation-store';
 import { describeRule, isWaitingForDecision } from '../../lib/automation';
 import { errorMessage } from '../../lib/errors';
-import { ErrorText, listClass, smallSecondary } from './parts';
+import { ErrorText, listClass, smallSecondary, Switch } from './parts';
 import { RuleForm } from './RuleForm';
-
-const Switch: React.FC<{ checked: boolean; disabled: boolean; label: string; onChange: () => void }> = ({
-  checked,
-  disabled,
-  label,
-  onChange,
-}) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-label={label}
-    disabled={disabled}
-    onClick={onChange}
-    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brandGreen disabled:opacity-50 ${
-      checked ? 'bg-brandGreen' : 'bg-slate-400'
-    }`}
-  >
-    <span
-      className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
-        checked ? 'translate-x-4' : ''
-      }`}
-    />
-  </button>
-);
 
 export const Rules: React.FC = () => {
   const { rules, replies, proposals, saveRules } = useAutomationStore();

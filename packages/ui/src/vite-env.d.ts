@@ -1,6 +1,8 @@
 import {
   ActionResult,
   AssignClaim,
+  AutoAssignment,
+  AutoAssignPreview,
   AutomationProposal,
   AutomationRule,
   ContributorPolicy,
@@ -25,6 +27,8 @@ import {
   PinnedPullRef,
   PublicSettings,
   PullRequest,
+  RepoRules,
+  RepoRulesUpdate,
   Repository,
   RepositoryContext,
   ReviewJob,
@@ -132,6 +136,15 @@ export interface ElectronAPI {
   dismissProposal: (id: string) => Promise<AutomationProposal>;
   createWeeklyReport: (input: { from: string; to: string; repositories: string[] }) => Promise<WeeklyReport>;
   onAutomationUpdated: (callback: () => void) => () => void;
+  getRepoRules(): Promise<RepoRules>;
+  /** Omitted fields stay as they are. */
+  saveRepoRules(update: RepoRulesUpdate): Promise<RepoRules>;
+  onRepoRulesUpdated(cb: (rules: RepoRules) => void): () => void;
+  getAutoAssignments(): Promise<AutoAssignment[]>;
+  undoAutoAssignment(id: string): Promise<ActionResult>;
+  /** Reads only. */
+  previewAutoAssign(repos: string[]): Promise<AutoAssignPreview>;
+  onAutoAssignmentsUpdated(cb: (entries: AutoAssignment[]) => void): () => void;
   /** Cached, no network. */
   getActivity(): Promise<ActivityStatus>;
   refreshActivity(): Promise<ActivityStatus>;

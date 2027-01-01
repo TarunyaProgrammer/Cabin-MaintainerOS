@@ -122,3 +122,14 @@ export async function mapLimit<T, R>(items: T[], limit: number, task: (item: T) 
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }
+
+export function isRateLimit(err: any): boolean {
+  const remaining = err?.response?.headers?.['x-ratelimit-remaining'];
+  const types = [...(err?.errors ?? []), ...(err?.data?.errors ?? [])].map((error: any) => error?.type);
+  return (
+    err?.status === 429 ||
+    types.includes('RATE_LIMITED') ||
+    (err?.status === 403 && (String(remaining) === '0' || !!err.response?.headers?.['retry-after'])) ||
+    /rate limit/i.test(String(err?.message ?? ''))
+  );
+}

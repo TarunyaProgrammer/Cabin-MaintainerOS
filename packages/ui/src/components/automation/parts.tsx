@@ -23,3 +23,28 @@ export const Field: React.FC<{ label: string; hint?: string; children: React.Rea
     {hint && <span className="block text-xs text-slate-500">{hint}</span>}
   </label>
 );
+
+export const Switch: React.FC<{ checked: boolean; disabled: boolean; label: string; onChange: () => void }> = ({
+  checked,
+  disabled,
+  label,
+  onChange,
+}) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={label}
+    disabled={disabled}
+    onClick={onChange}
+    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brandGreen disabled:opacity-50 ${
+      checked ? 'bg-brandGreen' : 'bg-slate-400'
+    }`}
+  >
+    <span
+      className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+        checked ? 'translate-x-4' : ''
+      }`}
+    />
+  </button>
+);
