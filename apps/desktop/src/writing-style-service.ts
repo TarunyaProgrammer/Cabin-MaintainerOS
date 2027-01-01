@@ -19,7 +19,7 @@ type StyleDatabase = Pick<CabinDatabase, 'getDocument' | 'saveDocument' | 'getRe
 
 const LINK = /!?\[([^\]]*)\]\([^)]*\)|<https?:[^>]*>|https?:\/\/\S+|<\/?[a-z][^>]*>/gi;
 const LOGIN = /(?<![\w`@])@[A-Za-z0-9][\w-]*(?:\[bot\])?/g;
-const BOT_COMMAND = /^\s*(?:\/\w+|@(?:dependabot|coderabbit\w*|renovate|copilot|codex|claude|gemini\S*|github-actions)\b)/i;
+const BOT_COMMAND = /^\s*(?:\/\w+|@(?:dependabot|coderabbit\w*|renovate|copilot|codex|claude|github-actions)\b)/i;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/gm;
 const REFERENCE_ONLY = /^(?:(?:closes|fixes|solved in|duplicate (?:of|to)|resolved in)\W*)?#?\d*\W*$/i;
 
