@@ -320,6 +320,15 @@ describe('AutomationService', () => {
     expect(issues.addAssignees).toHaveBeenCalledTimes(1);
   });
 
+  it('does not suggest an assignment that Cabin makes on its own', async () => {
+    await useRule('claim_requested', { type: 'assign_requester' });
+    contributors = contributorsOf(requested('bob'));
+    const assigns = async () => (await service.evaluate()).proposals.filter((p) => p.effect.type === 'assign').length;
+    expect(await assigns()).toBe(1);
+    (service as any).deps.isAutoAssigned = async () => () => true;
+    expect(await assigns()).toBe(0);
+  });
+
   it('says when GitHub may have received the change', async () => {
     const { id } = await propose();
     issues.createComment.mockRejectedValueOnce(Object.assign(new Error('Bad gateway'), { status: 502 }));
