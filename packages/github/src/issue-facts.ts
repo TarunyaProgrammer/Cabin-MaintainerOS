@@ -120,7 +120,7 @@ export function detectClaimRequests(
   return [...open.values()].filter((request) => !includesLogin(issue.assignees, request.login));
 }
 
-function excerptOf(body: string): string {
+export function excerptOf(body: string): string {
   const text = ownWords(body).replace(/\s+/g, ' ');
   const characters = [...text];
   return characters.length > EXCERPT_LENGTH ? `${characters.slice(0, EXCERPT_LENGTH - 1).join('')}…` : text;

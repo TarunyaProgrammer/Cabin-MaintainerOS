@@ -57,8 +57,19 @@ export const NotificationKindSchema = z.enum([
   'ready_to_merge',
   'claim_requested',
   'contributor_updated',
+  'new_comment',
+  'review_submitted',
+  'review_comment',
+  'new_issue',
+  'issue_closed',
+  'pull_request_merged',
+  'pull_request_closed',
 ]);
 export type NotificationKind = z.infer<typeof NotificationKindSchema>;
+
+/** What can raise a desktop notification: a kind, or any comment or review that waits for an answer. */
+export const DesktopTriggerSchema = z.enum([...NotificationKindSchema.options, 'needs_reply']);
+export type DesktopTrigger = z.infer<typeof DesktopTriggerSchema>;
 
 export const SavedViewSchema = z.object({
   id: z.string().min(1).max(64),
@@ -76,7 +87,7 @@ export const WorkspacePrefsSchema = z.object({
   hiddenRepos: z.array(RepoIdSchema).max(1000).default([]),
   savedViews: z.array(SavedViewSchema).max(50).default([]),
   /** Kinds that raise a desktop notification. All kinds are always listed in the app. */
-  desktopNotifications: z.array(NotificationKindSchema).default(['new_pull_request', 'claim_requested']),
+  desktopNotifications: z.array(DesktopTriggerSchema).default(['new_pull_request', 'claim_requested', 'needs_reply']),
   /** Local hours, e.g. 22 to 8. Null means never quiet. */
   quietHours: z
     .object({ from: z.number().int().min(0).max(23), to: z.number().int().min(0).max(23) })
@@ -105,4 +116,40 @@ export interface AppNotification {
   ref: ItemRef;
   createdAt: string;
   read: boolean;
+  // Notifications stored by older versions have none of the fields below
+  itemType?: 'issue' | 'pull_request';
+  actor?: string;
+  /** The exact comment, review or event on GitHub. */
+  url?: string;
+  /** What the person wrote, as plain text. Untrusted. */
+  excerpt?: string;
+  /** They asked something and the user has not answered yet. */
+  needsReply?: boolean;
+  /** When Cabin learned of it, if that differs from `createdAt`. */
+  foundAt?: string;
+}
+
+/** One thing that somebody else did in an owned repository. */
+export interface ActivityEvent {
+  /** Unique for the kind, and the same each time it is read. */
+  key: string;
+  kind: NotificationKind;
+  ref: ItemRef;
+  itemType: 'issue' | 'pull_request';
+  itemTitle: string;
+  actor: string;
+  url: string;
+  excerpt: string;
+  needsReply: boolean;
+  at: string;
+}
+
+export interface ActivityStatus {
+  /** When Cabin was last used before this start. Stays the same until Cabin is closed. */
+  awaySince: string;
+  /** The last successful check since this start. */
+  checkedAt: string | null;
+  checking: boolean;
+  error: string | null;
+  warnings: SyncWarning[];
 }
