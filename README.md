@@ -138,40 +138,17 @@ Review findings are mapped to editable markdown templates. You can click a butto
 * **Git CLI**: Installed and configured on your machine's path.
 * **GitHub Personal Access Token (PAT)**: A classic token with the `repo` scope. Add `workflow` only to merge pull requests that change workflow files. Cabin encrypts it with your system keychain.
 
-### 1. Initial Installation
-Clone the repository, navigate to the directory, and install all workspace dependencies:
+### Start Cabin
 ```bash
-npm install
+npm start
 ```
+This gets the newest version, installs missing packages, builds what changed and opens the app. Steps with nothing to do are skipped. On a Mac you can also double-click `Cabin.command` in Finder.
 
-### 2. Compile All Workspace Packages
-Before running the application, you must build all local packages in the correct dependency order. We provide a helper command that does this automatically:
-```bash
-npm run build:all
-```
-> [!NOTE]
-> Since this is a monorepo, if you modify any code inside `packages/*` (e.g., `@cabin/shared`, `@cabin/database`), you must re-run `npm run build:all` (or build that specific package using `npm run build -w packages/<package-name>`) for those changes to propagate to the Electron main process or UI.
+* It only updates a clean `main` branch. Other branches, local commits and conflicting changes are left alone.
+* `npm start -- --dev` reloads the interface while you edit `packages/ui`.
+* `npm start -- --no-update` starts the version you have.
 
----
-
-### 🚀 Running in Development Mode
-
-To run Cabin in local development with hot-reloading for the frontend:
-
-1. **Start the Frontend UI Dev Server (Terminal 1)**
-   This starts the Vite development server for the React UI:
-   ```bash
-   npm run dev:ui
-   ```
-   The UI will now be serving and hot-reloading on `http://localhost:5173`.
-
-2. **Launch the Electron App (Terminal 2)**
-   This compiles the Electron main process code and launches the Electron application shell:
-   ```bash
-   npm run dev:desktop
-   ```
-   * Electron automatically detects development mode and loads the UI from `http://localhost:5173`.
-   * The Chromium developer tools will automatically open side-by-side with the dashboard for easy debugging.
+After editing anything outside `packages/ui`, quit Cabin and run `npm start` again. To run the tests, use `npm test`.
 
 ---
 

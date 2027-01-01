@@ -8,8 +8,12 @@ const DEV_URL = 'http://localhost:5173';
 // electron-builder copies packages/ui/dist to ui/dist, next to this package's dist
 const INDEX_HTML = path.join(__dirname, '../ui/dist/index.html');
 
+// "npm start" opens the built interface, so it needs no second process
+const BUILT_INDEX_HTML = path.join(__dirname, '../../../packages/ui/dist/index.html');
+
 function getAppUrl(): string {
-  return app.isPackaged ? pathToFileURL(INDEX_HTML).href : DEV_URL;
+  if (app.isPackaged) return pathToFileURL(INDEX_HTML).href;
+  return process.env.CABIN_UI === 'built' ? pathToFileURL(BUILT_INDEX_HTML).href : DEV_URL;
 }
 
 export function createWindow(): BrowserWindow {
