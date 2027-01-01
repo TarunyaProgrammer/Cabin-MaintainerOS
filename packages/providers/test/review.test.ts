@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_UNTRUSTED_BYTES } from '../src/prompts';
 import { checkFindings, checkReview } from '../src/review/check';
-import { buildReviewPrompt, RawFinding, ReviewAnswer } from '../src/review/prompt';
+import { buildReviewPrompt, RawFinding, ReviewAnswer, ReviewAnswerSchema } from '../src/review/prompt';
 import { buildStructuredPrompt } from '../src/prompts';
 import { CliProvider } from '../src/index';
 import { makeContext, makeDiff } from './context';
@@ -108,6 +108,13 @@ describe('checkReview', () => {
   });
 });
 
+it('reads missing points in the shapes that tools use', () => {
+  const missing = ['No test.', { description: 'No docs.' }, { point: 'No note.', sure: true }];
+  expect(ReviewAnswerSchema.parse({ ...answer(), missing }).missing).toEqual([
+    { point: 'No test.', sure: true }, expect.objectContaining({ point: 'No docs.', sure: false }), { point: 'No note.', sure: true },
+  ]);
+});
+
 describe('review prompt', () => {
   const promptOf = (context: ReturnType<typeof makeContext>) => buildStructuredPrompt(buildReviewPrompt(context).prompt).text;
 
@@ -169,7 +176,9 @@ describe('rounds', () => {
   });
 
   it('uses the first answer when the second round fails, but not after a cancel', async () => {
-    expect((await review([unsure, new Error('limit')])).checked.result.lowSeverityFindings).toHaveLength(1);
+    const { result } = (await review([unsure, new Error('limit')])).checked;
+    expect(result.lowSeverityFindings).toHaveLength(1);
+    expect(result.estimatedApprovalRecommendation).toBe('needs_manual_review');
     await expect(review([unsure, new Error('was cancelled')], AbortSignal.abort())).rejects.toThrow('was cancelled');
   });
 

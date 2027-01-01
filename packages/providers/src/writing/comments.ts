@@ -204,8 +204,8 @@ export async function writeReviewComments(
     })),
     ...findings.map((finding, index) => ({
       id: `finding-${index}`,
-      purpose: `comment on the line of finding ${index}, 1 or 2 sentences, without the author's name: what happens, and what to do.`,
-      limits: { ...shared, maxWords: MAX_FINDING_WORDS },
+      purpose: `comment on the line of finding ${index}, 1 or 2 sentences, without the author's name: first what goes wrong and when, then what to do. Ask for nothing the code already does.`,
+      limits: { ...shared, maxWords: MAX_FINDING_WORDS, skipMention: mention },
       template: findingTemplate(finding),
     })),
   ];

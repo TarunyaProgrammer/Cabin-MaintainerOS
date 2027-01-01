@@ -18,10 +18,18 @@ const RawFindingSchema = z.object({
 });
 export type RawFinding = z.infer<typeof RawFindingSchema>;
 
+/** Tools without an enforced schema sometimes return plain sentences, or name the sentence differently. */
+const MissingSchema = z.preprocess((value) => {
+  if (typeof value === 'string') return { point: value, sure: true };
+  const entry = value as Record<string, unknown> | null;
+  if (!entry || typeof entry !== 'object' || typeof entry.point === 'string') return value;
+  return { sure: false, ...entry, point: Object.values(entry).find((field) => typeof field === 'string') };
+}, z.object({ point: z.string(), sure: z.boolean() }));
+
 export const ReviewAnswerSchema = z.object({
   summary: z.string().trim().min(1),
   findings: z.array(RawFindingSchema).max(100),
-  missing: z.array(z.object({ point: z.string(), sure: z.boolean() })).default([]),
+  missing: z.array(MissingSchema).default([]),
   good: z.string().default(''),
   manipulation: z.array(z.string()).default([]),
   decision: z.enum(['approve', 'request_changes', 'comment']),

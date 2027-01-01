@@ -65,6 +65,7 @@ describe('checkWriting', () => {
     expect(rules('Please compare the values when renaming a goal.', { mustName })).toEqual(['incomplete']);
     expect(rules('Please add a test for renaming a goal.', { mustName })).toEqual([]);
     expect(rules('Please compare the values.', { approves: true })).toEqual(['approval']);
+    expect(rules('This needs a test before it can be merged.', { approves: true })).toEqual(['approval']);
     expect(rules('LGTM, a small test would help.', { approves: true })).toEqual([]);
     expect(rules('`a` and `b` call `c` with `d`.')).toEqual(['names']);
   });
@@ -90,6 +91,7 @@ describe('repairs', () => {
     const limits = { maxWords: 80, mention: 'Ann-B' };
     expect(finishText('@ann-b, thanks for your contribution. Fix it.', limits)).toBe('@Ann-B, Fix it.');
     expect(finishText('Fix it.', limits)).toBe('@Ann-B Fix it.');
+    expect(finishText('@ann-b, fix it.', { maxWords: 45, skipMention: 'Ann-B' })).toBe('Fix it.');
     expect(finishText('fix it, @Ann-B.', { maxWords: 80 })).toBe('Fix it, Ann-B.');
   });
 });

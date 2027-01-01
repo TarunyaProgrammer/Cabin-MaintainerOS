@@ -13,6 +13,8 @@ export interface WritingLimits {
   maxWords: number;
   /** Login the text must address first. Omit it when nobody has to be addressed. */
   mention?: string;
+  /** Login that the text must not address, because it is one of several comments to the same person. */
+  skipMention?: string;
   /** Title of the pull request, which the text must not repeat. */
   title?: string;
   allowEmoji?: boolean;
@@ -106,6 +108,8 @@ function isNamed(point: string, text: string): boolean {
 
 const APPROVAL = /\b(?:merg\w+|lgtm|looks? (?:good|fine|right)|approv\w+|good to go|go(?:es)? in|nothing to change|ship it)\b/i;
 
+const NOT_YET = /\bbefore\b[^.!?]*\b(?:merg\w+|goes? in)|\b(?:can't|cannot|can not|not ready to) (?:be )?merge|\bneeds? (?:a fix|changes)\b/i;
+
 /** What keeps a text from reading like a person wrote it, or from being true. Empty when it is fine. */
 export function checkWriting(text: string, limits: WritingLimits): WritingProblem[] {
   const problems: WritingProblem[] = [];
@@ -142,7 +146,9 @@ export function checkWriting(text: string, limits: WritingLimits): WritingProble
     add('names', `It has ${names} names in backticks, which is hard to read. Keep the ones that matter and say the rest in words.`);
   }
   for (const point of mustName) if (!isNamed(point, text)) add('incomplete', `It leaves this out: ${point}`);
-  if (approves && !APPROVAL.test(prose)) add('approval', 'Say that this can be merged.');
+  if (approves && (!APPROVAL.test(prose) || NOT_YET.test(prose))) {
+    add('approval', 'This approves: say that it can be merged now. A leftover point can follow later.', NOT_YET.test(prose));
+  }
   if (mention && !text.startsWith(`@${mention}`)) add('mention', `Start with @${mention}.`);
   return problems;
 }
@@ -171,10 +177,11 @@ export function repairWording(text: string, { allowEmoji = false }: { allowEmoji
 /** Repairs the wording and makes the text address `mention`, and nobody else outside of `alsoAllowed`. */
 export function finishText(
   text: string,
-  { mention, known = '', allowEmoji }: WritingLimits,
+  { mention, skipMention, known = '', allowEmoji }: WritingLimits,
   alsoAllowed: string[] = []
 ): string {
-  const opening = mention ? new RegExp(`^\\s*@?${mention}(?![\\w-])(\\s*[,:]?\\s*)`, 'i').exec(text) : null;
+  const login = mention ?? skipMention;
+  const opening = login ? new RegExp(`^\\s*@?${login}(?![\\w-])(\\s*[,:]?\\s*)`, 'i').exec(text) : null;
   const rest = repairWording(opening ? text.slice(opening[0].length) : text, { allowEmoji });
   const defused = defuseMentions(rest, [...(mention ? [mention] : []), ...alsoAllowed], known);
   if (!mention) return capitalize(defused);

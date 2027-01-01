@@ -159,7 +159,7 @@ function findManipulation(quotes: string[], context: ReviewContext): CheckedFind
   );
 }
 
-const GUESS = /\b(?:appears?|seems?|probably|likely|might|unclear|whether|depends on|not (?:included|shown|visible))\b/i;
+const GUESS = /\b(?:appears?|seems?|probably|likely|might|unclear|whether|depends on|not (?:included|shown|visible)|needs? (?:[\w-]+ )*(?:files?|checking))\b/i;
 
 /** Leaves out guesses, because the checks of the findings do not reach the summary. */
 function shortenSummary(summary: string): string {

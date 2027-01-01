@@ -77,6 +77,20 @@ export interface AIProvider {
   structured<T>(request: StructuredRequest<T>): Promise<T>;
 }
 
+/** The tool said that files it has not seen decide, so its approval is worth nothing. */
+function withoutApproval(checked: CheckedReview): CheckedReview {
+  const { result } = checked;
+  if (result.estimatedApprovalRecommendation !== 'approve') return checked;
+  return {
+    ...checked,
+    result: {
+      ...result,
+      summary: `${result.summary} The files that decide could not be checked, so look at them yourself.`,
+      estimatedApprovalRecommendation: 'needs_manual_review',
+    },
+  };
+}
+
 export class CliProvider implements AIProvider {
   private readonly label: string;
   private readonly timeoutMs: number;
@@ -113,8 +127,9 @@ export class CliProvider implements AIProvider {
       const second = await ask({ answer: first.answer, files }).catch((err: Error) => {
         if (options.signal?.aborted) throw err;
         log(`The second round failed, so the first answer is used. ${err.message}`);
-        return first;
+        return null;
       });
+      if (!second) return this.finishReview(withoutApproval(first.checked), log);
       // Seen once is enough: a quiet second round must not hide an attempt to steer the review
       const manipulation = [...new Set([...first.answer.manipulation, ...second.answer.manipulation])];
       const isPartial = second.checked.result.estimatedApprovalRecommendation === 'needs_manual_review';
