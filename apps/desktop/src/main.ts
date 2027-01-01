@@ -13,6 +13,7 @@ import { KeyedLock } from './keyed-lock';
 import { OpenIssuesReader } from './open-issues';
 import { registerIpcHandlers } from './ipc';
 import { IpcContext } from './ipc/context';
+import { RepoRulesService } from './repo-rules-service';
 import { SecureStorage, SettingsService } from './settings-service';
 import { SyncService } from './sync-service';
 import { AutomationService } from './automation/automation-service';
@@ -110,6 +111,8 @@ async function createContext(): Promise<IpcContext> {
     },
   });
 
+  const repoRules = new RepoRulesService(db, (rules) => send('repo-rules:updated', rules));
+
   const openIssues = new OpenIssuesReader();
   const assignLock = new KeyedLock();
 
@@ -181,6 +184,7 @@ async function createContext(): Promise<IpcContext> {
     issues,
     automation,
     reviews,
+    repoRules,
     writingStyle,
     ...workspaceServices,
     reposDir,

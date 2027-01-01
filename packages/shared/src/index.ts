@@ -7,6 +7,7 @@ export * from './issues';
 export * from './review-jobs';
 export * from './ai-tools';
 export * from './writing';
+export * from './repo-rules';
 
 // Check & Review Status Enums
 export type CheckStatus = 'passed' | 'failed' | 'pending' | 'unknown';

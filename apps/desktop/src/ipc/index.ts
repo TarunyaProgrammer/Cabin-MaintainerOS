@@ -10,6 +10,7 @@ import { registerAutomationHandlers } from './automation';
 import { registerWorkspaceHandlers } from './workspace';
 import { registerIssueHandlers } from './issues';
 import { registerReviewJobHandlers } from './review-jobs';
+import { registerRepoRulesHandlers } from './repo-rules';
 
 const registrations: ((ctx: IpcContext) => void)[] = [
   registerSettingsHandlers,
@@ -23,6 +24,7 @@ const registrations: ((ctx: IpcContext) => void)[] = [
   registerWorkspaceHandlers,
   registerIssueHandlers,
   registerReviewJobHandlers,
+  registerRepoRulesHandlers,
 ];
 
 export function registerIpcHandlers(ctx: IpcContext): void {

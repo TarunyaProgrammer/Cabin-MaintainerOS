@@ -5,6 +5,7 @@ import { GitHubService } from '@cabin/github';
 import { ContributorService } from '../contributor-service';
 import { InboxService } from '../inbox-service';
 import { IssueService } from '../issue-service';
+import { RepoRulesService } from '../repo-rules-service';
 import { SettingsService } from '../settings-service';
 import { SyncService } from '../sync-service';
 import { AutomationService } from '../automation/automation-service';
@@ -22,6 +23,7 @@ export interface IpcContext extends WorkspaceServices {
   automation: AutomationService;
   reviews: ReviewQueueService;
   writingStyle: WritingStyleService;
+  repoRules: RepoRulesService;
   reposDir: string;
   /** Returns one shared client per token. Throws when no token is saved. */
   getGitHub(): Promise<GitHubService>;

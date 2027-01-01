@@ -24,6 +24,8 @@ import type {
   Note,
   PinnedPullRef,
   PublicSettings,
+  RepoRules,
+  RepoRulesUpdate,
   Repository,
   ReviewJob,
   ReviewProgressEvent,
@@ -236,6 +238,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('automation:updated', listener);
     return () => ipcRenderer.removeListener('automation:updated', listener);
   },
+  // What Cabin may do in which repository
+  getRepoRules: (): Promise<RepoRules> => ipcRenderer.invoke('repo-rules:get'),
+  saveRepoRules: (update: RepoRulesUpdate): Promise<RepoRules> => ipcRenderer.invoke('repo-rules:save', update),
+  onRepoRulesUpdated: (callback: (rules: RepoRules) => void) => subscribe('repo-rules:updated', callback),
+
   // Workspace overview and local preferences
   getWorkspace: (): Promise<WorkspaceOverview> => ipcRenderer.invoke('workspace:get'),
   refreshWorkspace: (force?: boolean): Promise<WorkspaceOverview> => ipcRenderer.invoke('workspace:refresh', force),
