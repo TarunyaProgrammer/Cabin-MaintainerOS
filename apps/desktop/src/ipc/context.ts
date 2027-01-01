@@ -10,6 +10,7 @@ import { SyncService } from '../sync-service';
 import { AutomationService } from '../automation/automation-service';
 import { WorkspaceServices } from '../workspace-setup';
 import { ReviewQueueService } from '../review-queue/review-queue-service';
+import { WritingStyleService } from '../writing-style-service';
 
 export interface IpcContext extends WorkspaceServices {
   db: CabinDatabase;
@@ -20,6 +21,7 @@ export interface IpcContext extends WorkspaceServices {
   issues: IssueService;
   automation: AutomationService;
   reviews: ReviewQueueService;
+  writingStyle: WritingStyleService;
   reposDir: string;
   /** Returns one shared client per token. Throws when no token is saved. */
   getGitHub(): Promise<GitHubService>;

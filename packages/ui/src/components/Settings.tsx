@@ -5,6 +5,7 @@ import { errorMessage } from '../lib/errors';
 import { buildSettingsUpdate } from '../lib/settings';
 import { useAiToolsStore } from '../ai-tools-store';
 import { AiSettings } from './ai/AiSettings';
+import { WritingStyleSettings } from './ai/WritingStyleSettings';
 import { NotificationSettings } from './NotificationSettings';
 
 const labelClass = 'block text-zinc-900';
@@ -225,6 +226,10 @@ export const Settings: React.FC = () => {
         </div>
       </form>
       )}
+      {/* Stays mounted, so unsaved changes survive a look at another topic. */}
+      <div hidden={topic !== 'ai'}>
+        <WritingStyleSettings />
+      </div>
     </div>
   );
 };

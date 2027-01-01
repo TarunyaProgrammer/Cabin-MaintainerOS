@@ -18,6 +18,9 @@ export interface LoadedReview {
   discussionSummary: DiscussionSummary;
   repositoryContext: RepositoryContext;
   workerLogs: WorkerLog[];
+  prCommitCount: number;
+  /** Commits without a sign-off. Missing when they could not be checked. */
+  unsignedCommitCount?: number;
 }
 
 export interface PrepareProgress {
@@ -70,6 +73,8 @@ export async function loadReview(
 
   return {
     headSha,
+    prCommitCount: details.commits,
+    unsignedCommitCount: dco.status === 'success' ? dco.data?.unsignedCommits.length : undefined,
     pullRequest: {
       id: `${owner}/${repoName}/${prNumber}`,
       prNumber,

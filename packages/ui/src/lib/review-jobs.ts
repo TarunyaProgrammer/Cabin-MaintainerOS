@@ -1,45 +1,67 @@
-import type { AiToolId, ItemRef, ReviewJob, ReviewJobState, ReviewResult } from '@cabin/shared';
+import type { AiToolId, Finding, ItemRef, ReviewJob, ReviewJobState, ReviewResult } from '@cabin/shared';
 import { itemKey, repositoryName } from './inbox';
 
 // Repeats the limit of @cabin/shared, because the UI imports only types from that package.
 export const MAX_JOBS_PER_BATCH = 25;
 
 export const isActive = (job: Pick<ReviewJob, 'state'>): boolean =>
-  job.state === 'waiting' || job.state === 'fetching' || job.state === 'reviewing';
+  job.state === 'waiting' || job.state === 'fetching' || job.state === 'reviewing' || job.state === 'writing';
 
-/** High and medium findings. Low ones are only notes. */
+/** High and medium findings. Low ones are only notes or open questions. */
 export const problemCount = (result: ReviewResult): number =>
   result.highSeverityFindings.length + result.mediumSeverityFindings.length;
+
+/** Results saved by older versions have no list. */
+export const missingPoints = (result: ReviewResult): string[] => result.missing ?? [];
+
+/** Everything that speaks against merging. */
+const concernCount = (result: ReviewResult): number => problemCount(result) + missingPoints(result).length;
 
 export type Verdict = 'problems' | 'judgement' | 'notes' | 'good';
 
 /** "good" needs an empty list and a suggestion to approve. */
 export const verdictOf = (result: ReviewResult): Verdict => {
-  if (problemCount(result) > 0) return 'problems';
+  if (concernCount(result) > 0) return 'problems';
   if (result.lowSeverityFindings.length > 0) return 'notes';
   return result.estimatedApprovalRecommendation === 'approve' ? 'good' : 'judgement';
 };
 
 export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
-const VERDICT_TEXT: Record<Exclude<Verdict, 'problems'>, string> = {
+/** Low findings the tool could not settle, because it did not see all of the code. */
+export const isUnsure = (finding: Finding): boolean => finding.severity === 'low' && finding.sure === false;
+
+const VERDICT_TEXT: Record<Exclude<Verdict, 'problems' | 'notes'>, string> = {
   judgement: 'Needs your judgement',
-  notes: 'Minor notes only',
   good: 'Looks good',
+};
+
+const problemsText = (result: ReviewResult): string => {
+  const problems = problemCount(result);
+  const missing = missingPoints(result).length;
+  return [problems > 0 && plural(problems, 'problem'), missing > 0 && `${plural(missing, 'thing')} missing`]
+    .filter(Boolean)
+    .join(', ');
+};
+
+const notesText = (result: ReviewResult): string => {
+  const unsure = result.lowSeverityFindings.filter(isUnsure).length;
+  const notes = result.lowSeverityFindings.length - unsure;
+  return [unsure > 0 && `${unsure} to check`, notes > 0 && plural(notes, 'minor note')].filter(Boolean).join(', ');
 };
 
 export const verdictText = (result: ReviewResult): string => {
   const verdict = verdictOf(result);
-  return verdict === 'problems' ? `${plural(problemCount(result), 'problem')} found` : VERDICT_TEXT[verdict];
+  if (verdict === 'notes') return result.lowSeverityFindings.some(isUnsure) ? notesText(result) : 'Minor notes only';
+  if (verdict !== 'problems') return VERDICT_TEXT[verdict];
+  return missingPoints(result).length > 0 ? problemsText(result) : `${problemsText(result)} found`;
 };
 
-/** With the number of minor notes, for the review page. */
-export const fullVerdictText = (result: ReviewResult): string => {
-  const notes = result.lowSeverityFindings.length;
-  return problemCount(result) > 0 && notes > 0
-    ? `${plural(problemCount(result), 'problem')}, ${plural(notes, 'minor note')}`
+/** With the number of notes and open questions, for the review page. */
+export const fullVerdictText = (result: ReviewResult): string =>
+  concernCount(result) > 0 && result.lowSeverityFindings.length > 0
+    ? `${problemsText(result)}, ${notesText(result)}`
     : verdictText(result);
-};
 
 export const elapsedText = (startedAt: string | null, now: number): string => {
   const seconds = startedAt ? Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000)) : 0;
@@ -58,6 +80,8 @@ export const statusText = (job: ReviewJob, now: number): string => {
       return 'Getting changes';
     case 'reviewing':
       return `Reviewing, ${elapsedText(job.startedAt, now)}`;
+    case 'writing':
+      return 'Writing the comment';
     case 'ready':
       return job.result ? verdictText(job.result) : 'Finished';
     case 'failed':
@@ -78,7 +102,7 @@ export const latestJobs = (jobs: ReviewJob[]): ReviewJob[] => {
   return jobs.filter((job) => latest.get(`${itemKey(job.ref)}/${job.tool}`) === job);
 };
 
-const RANK: Record<ReviewJobState, number> = { ready: 0, failed: 1, reviewing: 2, fetching: 2, waiting: 3, cancelled: 4 };
+const RANK: Record<ReviewJobState, number> = { ready: 0, failed: 1, reviewing: 2, writing: 2, fetching: 2, waiting: 3, cancelled: 4 };
 
 const since = (job: ReviewJob): number =>
   Date.parse((isActive(job) ? job.startedAt : job.finishedAt) ?? job.queuedAt);
@@ -97,7 +121,7 @@ export const traySummary = (jobs: ReviewJob[]): string =>
     [
       [count(jobs, 'ready'), 'ready'],
       [count(jobs, 'failed'), 'failed'],
-      [count(jobs, 'fetching', 'reviewing'), 'reviewing'],
+      [count(jobs, 'fetching', 'reviewing', 'writing'), 'reviewing'],
       [count(jobs, 'waiting'), 'waiting'],
     ] as const
   )
@@ -155,13 +179,12 @@ export const rowReview = (jobs: ReviewJob[], ref: ItemRef, headSha?: string): Ro
     .flatMap((job) => (job.state === 'ready' && job.result ? [{ job, result: job.result }] : []))
     .sort(
       (a, b) =>
-        CONCERN[verdictOf(b.result)] - CONCERN[verdictOf(a.result)] || problemCount(b.result) - problemCount(a.result)
+        CONCERN[verdictOf(b.result)] - CONCERN[verdictOf(a.result)] || concernCount(b.result) - concernCount(a.result)
     );
   if (!worst) return null;
-  const verdict = verdictOf(worst.result);
   return {
     state: 'ready',
-    text: `AI: ${verdict === 'problems' ? plural(problemCount(worst.result), 'problem') : VERDICT_TEXT[verdict].toLowerCase()}`,
+    text: `AI: ${verdictOf(worst.result) === 'problems' ? problemsText(worst.result) : verdictText(worst.result).toLowerCase()}`,
     outdated: worst.job.outdated || (headSha !== undefined && worst.job.headSha !== null && worst.job.headSha !== headSha),
   };
 };

@@ -8,7 +8,7 @@ import type {
   SavedReply,
 } from '@cabin/shared';
 import { KeyedLock } from '../keyed-lock';
-import { DEFAULT_REPLIES, DEFAULT_RULES } from './defaults';
+import { DEFAULT_REPLIES, DEFAULT_RULES, replaceOldDefaults } from './defaults';
 import { evaluateRules, findRepliesError, findRulesError, sameName, StoredProposal } from './engine';
 import { executeProposal, GitHubClient } from './executor';
 
@@ -212,7 +212,7 @@ export class AutomationService {
   }
 
   private async getReplies(): Promise<SavedReply[]> {
-    return (await this.deps.db.getDocument<SavedReply[]>(REPLIES_KEY)) ?? DEFAULT_REPLIES;
+    return replaceOldDefaults((await this.deps.db.getDocument<SavedReply[]>(REPLIES_KEY)) ?? DEFAULT_REPLIES);
   }
 
   private async readStore(): Promise<ProposalStore> {

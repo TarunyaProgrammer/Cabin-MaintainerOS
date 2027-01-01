@@ -11,6 +11,7 @@ import {
   AiToolStatus,
   AppNotification,
   InboxSnapshot,
+  InlineComment,
   IssueChange,
   IssueDetail,
   IssueDraft,
@@ -37,6 +38,8 @@ import {
   Snooze,
   WorkspaceOverview,
   WorkspacePrefs,
+  WriteRequest,
+  WritingStyle,
 } from '@cabin/shared';
 
 export interface ElectronAPI {
@@ -64,6 +67,8 @@ export interface ElectronAPI {
     discussionSummary: DiscussionSummary;
     repositoryContext: RepositoryContext;
     workerLogs: WorkerLog[];
+    prCommitCount?: number;
+    unsignedCommitCount?: number;
   }>;
   /** Slow. Reports through onReviewProgress. */
   prepareLocalCopy(owner: string, repo: string, prNumber: number): Promise<{ localPath: string }>;
@@ -75,8 +80,16 @@ export interface ElectronAPI {
     prNumber: number,
     action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
     comment: string,
-    reviewResult: ReviewResult | null
+    reviewResult: ReviewResult | null,
+    /** Comments on lines of headSha. Those outside the diff are moved into the text. */
+    inline?: { comments: InlineComment[]; headSha: string }
   ) => Promise<void>;
+  /** Slow. Returns text for the user to edit and posts nothing. */
+  writeText(input: WriteRequest): Promise<{ text: string }>;
+  getWritingStyle(): Promise<WritingStyle>;
+  saveWritingStyle(style: WritingStyle): Promise<WritingStyle>;
+  /** A proposal from the user's own comments on GitHub. It is not saved. */
+  learnWritingStyle(): Promise<WritingStyle>;
   addLabels: (owner: string, repo: string, prNumber: number, labels: string[]) => Promise<void>;
   removeLabel: (owner: string, repo: string, prNumber: number, labelName: string) => Promise<void>;
   addAssignees: (owner: string, repo: string, prNumber: number, assignees: string[]) => Promise<void>;

@@ -5,12 +5,14 @@ interface DialogProps {
   /** For charts and tables. */
   wide?: boolean;
   onClose: () => void;
+  /** Runs on Cmd+Enter or Ctrl+Enter anywhere in the dialog. */
+  onConfirm?: () => void;
   footer: React.ReactNode;
   children: React.ReactNode;
 }
 
 /** The native modal dialog keeps focus inside and returns it to the opener when it closes. */
-export const Dialog: React.FC<DialogProps> = ({ title, wide, onClose, footer, children }) => {
+export const Dialog: React.FC<DialogProps> = ({ title, wide, onClose, onConfirm, footer, children }) => {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -21,7 +23,12 @@ export const Dialog: React.FC<DialogProps> = ({ title, wide, onClose, footer, ch
   }, []);
 
   // Without this, Tab passes through the page body between the last and the first control.
-  const wrapFocus = (event: React.KeyboardEvent<HTMLDialogElement>) => {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
+    if (onConfirm && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      if (!event.repeat) onConfirm();
+      return;
+    }
     if (event.key !== 'Tab') return;
     const first = event.currentTarget.querySelector<HTMLElement>('h2');
     const last = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)')].pop();
@@ -34,7 +41,7 @@ export const Dialog: React.FC<DialogProps> = ({ title, wide, onClose, footer, ch
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      onKeyDown={wrapFocus}
+      onKeyDown={onKeyDown}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

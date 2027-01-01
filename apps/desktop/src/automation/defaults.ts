@@ -4,39 +4,55 @@ export const DEFAULT_REPLIES: SavedReply[] = [
   {
     id: 'claim-reminder',
     title: 'Claim reminder',
-    body:
-      'Hi {{author}}, are you still working on this issue? There has been no activity for {{days}} days.\n\n' +
-      'If you need help, just ask here. If you no longer have time, that is fine too. Tell us, so that somebody else can take it.',
+    body: "{{author}}, are you still on this? It has been {{days}} days. No problem if not, just say so and I'll free it up.",
   },
   {
     id: 'assigned-welcome',
     title: 'Assigned welcome',
-    body:
-      'Hi {{author}}, thank you for offering to help! This issue is yours.\n\n' +
-      'Please write `Closes #{{number}}` in the description of your pull request. If you have questions, ask them here.',
+    body: '{{author}}, assigned to you! Put `Closes #{{number}}` in the PR description, and ask here if you get stuck.',
   },
   {
     id: 'needs-rebase',
     title: 'Needs a rebase',
-    body:
-      'Hi {{author}}, thank you for your work! This pull request now has conflicts with the target branch.\n\n' +
-      'Please update your branch and resolve the conflicts. Then we can continue with the review.',
+    body: '{{author}}, this has merge conflicts now. Please update your branch and resolve them, then I can review it.',
   },
   {
     id: 'link-an-issue',
     title: 'Please link an issue',
-    body:
-      'Hi {{author}}, thank you for the pull request! Which issue does it solve?\n\n' +
-      'Please add a line such as `Closes #123` to the description. If there is no issue yet, tell us shortly why this change is needed.',
+    body: '{{author}}, which issue is this for? Please add `Closes #123` with its number to the description. If there is none, create one first and link it.',
   },
   {
     id: 'waiting-for-changes',
     title: 'Waiting for your changes',
-    body:
-      'Hi {{author}}, this pull request has been waiting for your changes for {{days}} days.\n\n' +
-      'Do you plan to continue? If something is unclear, ask here and we will help.',
+    body: '{{author}}, the requested changes are still open after {{days}} days. Are you still working on this? If something is unclear, ask here.',
   },
 ];
+
+/** Defaults of older versions. Saving one reply stores all of them, so unedited ones are recognised by their text. */
+const OLD_DEFAULT_BODIES: Record<string, string> = {
+  'claim-reminder':
+    'Hi {{author}}, are you still working on this issue? There has been no activity for {{days}} days.\n\n' +
+    'If you need help, just ask here. If you no longer have time, that is fine too. Tell us, so that somebody else can take it.',
+  'assigned-welcome':
+    'Hi {{author}}, thank you for offering to help! This issue is yours.\n\n' +
+    'Please write `Closes #{{number}}` in the description of your pull request. If you have questions, ask them here.',
+  'needs-rebase':
+    'Hi {{author}}, thank you for your work! This pull request now has conflicts with the target branch.\n\n' +
+    'Please update your branch and resolve the conflicts. Then we can continue with the review.',
+  'link-an-issue':
+    'Hi {{author}}, thank you for the pull request! Which issue does it solve?\n\n' +
+    'Please add a line such as `Closes #123` to the description. If there is no issue yet, tell us shortly why this change is needed.',
+  'waiting-for-changes':
+    'Hi {{author}}, this pull request has been waiting for your changes for {{days}} days.\n\n' +
+    'Do you plan to continue? If something is unclear, ask here and we will help.',
+};
+
+export function replaceOldDefaults(replies: SavedReply[]): SavedReply[] {
+  return replies.map((reply) => {
+    const current = DEFAULT_REPLIES.find(({ id }) => id === reply.id);
+    return current && reply.body === OLD_DEFAULT_BODIES[reply.id] ? { ...reply, body: current.body } : reply;
+  });
+}
 
 const rule = (
   id: string,

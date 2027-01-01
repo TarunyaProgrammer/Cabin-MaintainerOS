@@ -23,6 +23,20 @@ interface ChangedFile {
   patch?: string;
 }
 
+export interface DiffLine {
+  /** Line in the new version. For a removed line, the line that now stands in its place. */
+  line: number;
+  kind: 'added' | 'removed' | 'context';
+  text: string;
+}
+
+export interface FileChange {
+  /** Path in the new version, or the old one of a deleted file. */
+  path: string;
+  isDeleted: boolean;
+  lines: DiffLine[];
+}
+
 const isPureRename = (file: ChangedFile) => file.status === 'renamed' && file.changes === 0;
 
 function toFileDiff(file: ChangedFile): string {
@@ -98,4 +112,65 @@ export async function fetchPullDiff(client: Octokit, ref: ItemRef, signal?: Abor
     before = after;
   }
   throw new Error(`Pull request #${ref.number} received new commits while its changes were being read. Try again.`);
+}
+
+const HUNK = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+const ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', '"': '"', '\\': '\\' };
+
+/** Git quotes unusual names and writes their bytes as octal numbers. */
+function readPath(raw: string): string | null {
+  let name = raw.replace(/\t$/, '');
+  if (name.startsWith('"') && name.endsWith('"')) {
+    const bytes = name.slice(1, -1).replace(/\\([0-7]{3})|\\(.)|[^\\]+/g, (part, octal, escaped) => {
+      if (octal) return String.fromCharCode(parseInt(octal, 8));
+      return escaped ? (ESCAPES[escaped] ?? escaped) : Buffer.from(part, 'utf8').toString('latin1');
+    });
+    name = Buffer.from(bytes, 'latin1').toString('utf8');
+  }
+  return name === '/dev/null' ? null : name.replace(/^[ab]\//, '');
+}
+
+/** The changed parts of each file. Counts lines as the hunk headers say, so file content cannot pose as a header. */
+export function parseDiff(diff: string): FileChange[] {
+  const changes: FileChange[] = [];
+  let oldPath: string | null = null;
+  let current: FileChange | null = null;
+  let line = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
+
+  for (const row of diff.split('\n')) {
+    if (current && (oldLeft > 0 || newLeft > 0)) {
+      const text = row.slice(1).replace(/\r$/, '');
+      if (row.startsWith('+')) {
+        current.lines.push({ line: line++, kind: 'added', text });
+        newLeft--;
+      } else if (row.startsWith('-')) {
+        current.lines.push({ line, kind: 'removed', text });
+        oldLeft--;
+      } else if (!row.startsWith('\\')) {
+        current.lines.push({ line: line++, kind: 'context', text });
+        oldLeft--;
+        newLeft--;
+      }
+      continue;
+    }
+    if (row.startsWith('diff --git ')) {
+      current = null;
+      oldPath = null;
+    } else if (row.startsWith('--- ')) {
+      oldPath = readPath(row.slice(4));
+    } else if (row.startsWith('+++ ')) {
+      const newPath = readPath(row.slice(4));
+      current = { path: newPath ?? oldPath ?? '', isDeleted: newPath === null, lines: [] };
+      changes.push(current);
+    } else {
+      const hunk = current && HUNK.exec(row);
+      if (!hunk) continue;
+      oldLeft = Number(hunk[1] ?? 1);
+      line = Number(hunk[2]);
+      newLeft = Number(hunk[3] ?? 1);
+    }
+  }
+  return changes;
 }

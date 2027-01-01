@@ -1,19 +1,16 @@
 import React, { useMemo } from 'react';
 import { RECOMMENDATION_LABELS, TOOL_LABELS, type ToolReview } from '../../lib/ai';
 import { compareFindings, type ComparedFinding } from '../../lib/compare';
-import { FindingCard, FindingText, MinorNotes } from './FindingCard';
+import { isUnsure, missingPoints } from '../../lib/review-jobs';
+import { FindingCard, FindingGroups, FindingText, MissingList } from './FindingCard';
 
 export const CompareView: React.FC<{ reviews: ToolReview[] }> = ({ reviews }) => {
   const findings = useMemo(() => compareFindings(reviews), [reviews]);
   const agreedCount = findings.filter((f) => f.agreed).length;
 
-  const problems = findings.filter((finding) => finding.severity !== 'low');
-  const notes = findings.filter((finding) => finding.severity === 'low');
-
   const card = (finding: ComparedFinding, i: number) => (
     <FindingCard
       key={i}
-      severity={finding.severity}
       file={finding.file}
       line={finding.line}
       badge={
@@ -45,14 +42,19 @@ export const CompareView: React.FC<{ reviews: ToolReview[] }> = ({ reviews }) =>
         <ul className="space-y-0.5 text-xs text-zinc-600">
           {reviews.map(({ tool, result }) => (
             <li key={tool}>
-              {TOOL_LABELS[tool]} suggests: {RECOMMENDATION_LABELS[result.estimatedApprovalRecommendation]} (risk{' '}
-              {result.overallRisk}, confidence {result.confidence}%)
+              {TOOL_LABELS[tool]} suggests: {RECOMMENDATION_LABELS[result.estimatedApprovalRecommendation]}
             </li>
           ))}
         </ul>
       </div>
-      {problems.length > 0 && <ul className="divide-y divide-zinc-200 border-t border-zinc-200 pt-4">{problems.map(card)}</ul>}
-      {notes.length > 0 && <MinorNotes count={notes.length}>{notes.map(card)}</MinorNotes>}
+      {reviews.map(({ tool, result }) => (
+        <MissingList key={tool} missing={missingPoints(result)} by={TOOL_LABELS[tool]} />
+      ))}
+      <FindingGroups
+        findings={findings}
+        isUnsure={({ reports }) => reports.some(({ finding }) => isUnsure(finding))}
+        card={card}
+      />
     </div>
   );
 };

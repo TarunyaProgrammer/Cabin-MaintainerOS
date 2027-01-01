@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { fetchIssueTemplates, GitHubService } from '@cabin/github';
-import { CliProvider } from '@cabin/providers';
+import { CliProvider, defuseMentions, PLAIN_LANGUAGE } from '@cabin/providers';
 import { AiToolId, IssueDraft, IssueDraftSchema, IssueOptions, IssueSnapshot } from '@cabin/shared';
 import { resolveAiTool } from './ai-tool';
 import { SettingsService } from './settings-service';
@@ -26,10 +26,13 @@ const ANSWER_JSON_SCHEMA = {
 
 const TASK = `Turn the maintainer's rough note into a GitHub issue for their repository.
 - Title: short and specific, under 80 characters, no prefix that the existing titles do not use.
-- Body: GitHub Markdown in plain, simple English. If the repository has issue templates or forms, pick the one that fits and use its section headings; leave out sections that the note says nothing about. Otherwise describe the problem or goal, then what "done" means.
+- Body: GitHub Markdown, as short as the note allows. First what is wrong or wanted, then what "done" means as a list that can be checked. Say each thing once and do not praise the idea or explain why issues matter.
+- If the repository has issue templates or forms, pick the one that fits and use its section headings; leave out sections that the note says nothing about. Without a template, use no headings.
 - Do not invent facts, file names, versions, steps or numbers. When something important is missing, add a short "Open questions" list.
 - Labels: only names from the list of existing labels, and only when they clearly fit.
-- Similar: numbers of open issues from the list that seem to describe the same thing. Use an empty list when there are none.`;
+- Similar: numbers of open issues from the list that seem to describe the same thing. Use an empty list when there are none.
+
+${PLAIN_LANGUAGE} Headings from a template are the one exception.`;
 
 const SHAPE = `{
   "title": "...",
@@ -57,6 +60,9 @@ export interface IssueDraftDependencies {
   /** The last known open issues. */
   getIssues(): Promise<IssueSnapshot>;
 }
+
+/** People the user names. Nobody else can be notified by a suggested text. */
+const loginsIn = (text: string) => [...text.matchAll(/@([A-Za-z0-9][\w-]*)/g)].map(([, login]) => login);
 
 const isSame = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -100,7 +106,7 @@ export async function draftIssue(
   return {
     draft: {
       title: answer.title,
-      body: answer.body,
+      body: defuseMentions(answer.body, loginsIn(note)),
       labels: options.labels.map(({ name }) => name).filter((name) => answer.labels.some((label) => isSame(label, name))),
     },
     similar: issues

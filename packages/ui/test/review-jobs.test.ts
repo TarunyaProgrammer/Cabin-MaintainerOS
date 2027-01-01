@@ -15,7 +15,7 @@ const result = (
   notes = 0,
   recommendation: ReviewResult['estimatedApprovalRecommendation'] = 'approve'
 ): ReviewResult => ({
-  summary: '', overallRisk: 'low', confidence: 80, highSeverityFindings: [],
+  summary: '', missing: [], highSeverityFindings: [],
   mediumSeverityFindings: findings(problems, 'medium'),
   lowSeverityFindings: findings(notes, 'low'),
   filesMentioned: [], suggestions: [], estimatedApprovalRecommendation: recommendation,
@@ -35,6 +35,26 @@ describe('texts', () => {
     expect(texts(result(1))).toEqual(['1 problem found', '1 problem found']);
     expect(texts(result(0, 7, 'request_changes'))).toEqual(['Minor notes only', 'Minor notes only']);
     expect(lib.problemCount({ ...result(1), highSeverityFindings: findings(1, 'high') })).toBe(2);
+  });
+
+  it('counts what is missing from the issue, and names open questions', () => {
+    const missing = { ...result(1), missing: ['a test'] };
+    expect([lib.verdictText(missing), lib.fullVerdictText(missing)]).toEqual(['1 problem, 1 thing missing', '1 problem, 1 thing missing']);
+    expect(lib.verdictText({ ...result(0), missing: ['a', 'b'] })).toBe('2 things missing');
+    expect(lib.verdictOf({ ...result(0), missing: ['a'] })).toBe('problems');
+    const unsure = { ...result(0, 2) };
+    unsure.lowSeverityFindings = unsure.lowSeverityFindings.map((finding) => ({ ...finding, sure: false }));
+    expect(lib.verdictText(unsure)).toBe('2 to check');
+    expect(lib.fullVerdictText({ ...unsure, missing: ['a'] })).toBe('1 thing missing, 2 to check');
+    const { missing: _, ...saved } = result(1);
+    expect(lib.verdictText(saved as ReviewResult)).toBe('1 problem found');
+  });
+
+  it('treats writing the comment as part of the run', () => {
+    const writing = job(1, 'writing');
+    expect(lib.isActive(writing)).toBe(true);
+    expect(lib.statusText(writing, 0)).toBe('Writing the comment');
+    expect(lib.traySummary([writing])).toBe('1 reviewing');
   });
 
   it('says "looks good" only for an approval without findings', () => {

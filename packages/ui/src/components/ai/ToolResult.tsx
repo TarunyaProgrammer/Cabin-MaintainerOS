@@ -3,11 +3,12 @@ import type { Finding, ReviewJob } from '@cabin/shared';
 import { useNow } from '../../hooks';
 import { RECOMMENDATION_LABELS, TOOL_LABELS, type AiRun } from '../../lib/ai';
 import { relativeAge } from '../../lib/inbox';
-import { fullVerdictText, isActive, statusText, verdictOf } from '../../lib/review-jobs';
+import { allFindings } from '../../lib/compare';
+import { fullVerdictText, isActive, isUnsure, missingPoints, statusText, verdictOf } from '../../lib/review-jobs';
 import { useReviewJobsStore } from '../../review-jobs-store';
 import { Markdown } from '../Markdown';
 import { Ring } from '../review-jobs/JobIcon';
-import { FindingCard, FindingText, MinorNotes } from './FindingCard';
+import { FindingCard, FindingGroups, FindingText, MissingList } from './FindingCard';
 
 const LiveLog: React.FC<{ jobId: string; title: string }> = ({ jobId, title }) => {
   const log = useReviewJobsStore((state) => state.logs[jobId]);
@@ -55,10 +56,8 @@ const Failed: React.FC<{ job: ReviewJob }> = ({ job }) => (
 export const ToolResult: React.FC<{ run: AiRun }> = ({ run: { job, reviewed } }) => {
   const now = useNow();
   const result = reviewed?.result;
-  const problems = result ? [...result.highSeverityFindings, ...result.mediumSeverityFindings] : [];
-  const notes = result?.lowSeverityFindings ?? [];
   const card = (finding: Finding, i: number) => (
-    <FindingCard key={i} severity={finding.severity} file={finding.file} line={finding.line}>
+    <FindingCard key={i} file={finding.file} line={finding.line}>
       <FindingText finding={finding} />
     </FindingCard>
   );
@@ -81,8 +80,7 @@ export const ToolResult: React.FC<{ run: AiRun }> = ({ run: { job, reviewed } })
             </div>
             {verdictOf(result) === 'good' && <p className="text-zinc-600">A tool can miss things. Read the changes before you approve.</p>}
             <p className="text-xs text-zinc-600">
-              {TOOL_LABELS[reviewed.tool]} suggests: {RECOMMENDATION_LABELS[result.estimatedApprovalRecommendation]} (risk{' '}
-              {result.overallRisk}, confidence {result.confidence}%)
+              {TOOL_LABELS[reviewed.tool]} suggests: {RECOMMENDATION_LABELS[result.estimatedApprovalRecommendation]}
               {reviewed.headSha && (
                 <>
                   , commit <span className="font-mono">{reviewed.headSha.slice(0, 7)}</span>
@@ -91,10 +89,8 @@ export const ToolResult: React.FC<{ run: AiRun }> = ({ run: { job, reviewed } })
               {reviewed.finishedAt && `, ${relativeAge(reviewed.finishedAt, now)}`}
             </p>
           </div>
-          {problems.length > 0 && (
-            <ul className="divide-y divide-zinc-200 border-t border-zinc-200 pt-4">{problems.map(card)}</ul>
-          )}
-          {notes.length > 0 && <MinorNotes count={notes.length}>{notes.map(card)}</MinorNotes>}
+          <MissingList missing={missingPoints(result)} />
+          <FindingGroups findings={allFindings({ result })} isUnsure={isUnsure} card={card} />
         </div>
       )}
     </div>

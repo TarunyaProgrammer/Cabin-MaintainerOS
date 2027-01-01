@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ReviewResultSchema } from '@cabin/shared';
+import { InlineCommentSchema, MAX_INLINE_COMMENTS, ReviewResultSchema } from '@cabin/shared';
 
 const MAX_COMMENT_CHARS = 65536; // GitHub's own limit
 const MAX_REVIEW_RESULT_CHARS = 1024 * 1024;
@@ -19,6 +19,10 @@ export const NullableReviewResultSchema = ReviewResultSchema.nullable().refine(
   (result) => JSON.stringify(result).length <= MAX_REVIEW_RESULT_CHARS,
   'Review result is too large'
 );
+export const InlineReviewSchema = z.object({
+  comments: z.array(InlineCommentSchema).max(MAX_INLINE_COMMENTS),
+  headSha: z.string().regex(/^[0-9a-f]{40,64}$/, 'Invalid commit'),
+});
 export const QuestionSchema = z.string().trim().min(1).max(10000);
 export const ChatContextSchema = z.string().max(MAX_CHAT_CONTEXT_CHARS);
 

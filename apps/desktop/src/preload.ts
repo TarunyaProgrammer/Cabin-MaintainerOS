@@ -12,6 +12,7 @@ import type {
   AiToolStatus,
   AppNotification,
   InboxSnapshot,
+  InlineComment,
   IssueChange,
   IssueDetail,
   IssueDraft,
@@ -35,6 +36,8 @@ import type {
   Snooze,
   WorkspaceOverview,
   WorkspacePrefs,
+  WriteRequest,
+  WritingStyle,
 } from '@cabin/shared';
 import type { LoadedReview } from '@cabin/review-engine';
 import type { ReviewLogEvent } from './review-queue/review-queue-service';
@@ -126,9 +129,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     prNumber: number,
     action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
     commentText: string,
-    reviewResult: ReviewResult | null
+    reviewResult: ReviewResult | null,
+    inline?: { comments: InlineComment[]; headSha: string }
   ): Promise<void> =>
-    ipcRenderer.invoke('github:submit-review', owner, repo, prNumber, action, commentText, reviewResult),
+    ipcRenderer.invoke('github:submit-review', owner, repo, prNumber, action, commentText, reviewResult, inline),
+
+  // Texts in the user's style. Nothing is posted.
+  writeText: (input: WriteRequest): Promise<{ text: string }> => ipcRenderer.invoke('ai:write', input),
+  getWritingStyle: (): Promise<WritingStyle> => ipcRenderer.invoke('writing-style:get'),
+  saveWritingStyle: (style: WritingStyle): Promise<WritingStyle> => ipcRenderer.invoke('writing-style:save', style),
+  learnWritingStyle: (): Promise<WritingStyle> => ipcRenderer.invoke('writing-style:learn'),
 
   addLabels: (owner: string, repo: string, prNumber: number, labels: string[]): Promise<void> =>
     ipcRenderer.invoke('github:add-labels', owner, repo, prNumber, labels),

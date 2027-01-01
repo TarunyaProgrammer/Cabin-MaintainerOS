@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AiToolId, Finding, ReviewJob, ReviewResult } from '@cabin/shared';
 import { finishedReviews, resolveView, reviewForDecision, runsFor } from '../src/lib/ai';
 import { compareFindings } from '../src/lib/compare';
-import { buildAgreedDraft, buildDraftForView } from '../src/lib/draft';
 import { useCabinStore } from '../src/store';
 
 const finding = (file: string, line?: number, severity: Finding['severity'] = 'high', description = 'x'): Finding => ({
@@ -14,13 +13,12 @@ const finding = (file: string, line?: number, severity: Finding['severity'] = 'h
 
 const result = (...findings: Finding[]): ReviewResult => ({
   summary: 'Summary.',
-  overallRisk: 'low',
-  confidence: 50,
   highSeverityFindings: findings.filter((f) => f.severity === 'high'),
   mediumSeverityFindings: findings.filter((f) => f.severity === 'medium'),
   lowSeverityFindings: findings.filter((f) => f.severity === 'low'),
   filesMentioned: [],
   suggestions: [],
+  missing: [],
   estimatedApprovalRecommendation: 'comment',
 });
 
@@ -75,7 +73,7 @@ describe('compareFindings', () => {
   });
 });
 
-describe('views and drafts', () => {
+describe('views', () => {
   const runs = runsFor(
     [
       job('codex', { result: result(finding('a.ts', 3, 'low', 'minor wording'), finding('b.ts', 1, 'high', 'only here')) }),
@@ -90,16 +88,6 @@ describe('views and drafts', () => {
     expect(resolveView(null, runs, 'claude')).toBe('claude');
     expect(resolveView('antigravity', runs, 'antigravity')).toBe('codex');
     expect(resolveView(null, {}, 'claude')).toBeNull();
-  });
-
-  it('drafts from the selected tool, or only from agreed findings', () => {
-    expect(buildDraftForView('codex', runs)).toContain('only here');
-    const agreed = buildDraftForView('compare', runs);
-    expect(agreed).toContain('- **a.ts:4**: serious wording');
-    expect(agreed).not.toContain('only here');
-    expect(agreed).not.toMatch(/codex|claude/i);
-    expect(buildAgreedDraft([])).toBe('');
-    expect(buildDraftForView(null, {})).toBe('');
   });
 
   it('stores a real review with a decision, or none', () => {

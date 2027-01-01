@@ -1,59 +1,38 @@
-import type { Finding, ReviewResult } from '@cabin/shared';
-import { finishedReviews, type AiRuns, type AiView } from './ai';
-import { compareFindings, type ComparedFinding } from './compare';
+/** Accounts that cannot read a comment. "ghost" stands for deleted accounts. */
+const NOT_A_PERSON = /\[bot\]$|^(ghost|unknown)$/i;
 
-const stripSymbols = (text: string): string =>
-  text.replace(
-    /[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]/g,
-    ''
-  );
-
-const findingLine = (f: Finding): string =>
-  `- **${f.file}${f.line ? `:${f.line}` : ''}**: ${stripSymbols(f.description)}\n`;
-
-export const APPROVE_DRAFT = 'Looks good to me.';
-export const REQUEST_CHANGES_DRAFT =
-  'Thanks for the pull request. Some issues need to be resolved before it can be merged:\n\n';
-
-export const SIGN_OFF_DRAFT =
-  'Please sign off your commits using standard developer certificate of origin format (DCO).\n\nUse: `git commit -s --amend` to sign your commits.';
-export const conflictsDraft = (targetBranch: string): string =>
-  `This branch has merge conflicts. Please rebase onto the latest ${targetBranch} branch and push.`;
-
-/** Editable starting text for "Request changes". It is never submitted without the maintainer. */
-export const buildReviewDraft = (result: ReviewResult): string => {
-  let draft = `Thanks for the pull request. Here is a summary of the review:\n\n${stripSymbols(result.summary)}\n\n`;
-
-  if (result.highSeverityFindings.length > 0) {
-    draft += 'Major Changes Needed:\n';
-    for (const f of result.highSeverityFindings) {
-      draft += findingLine(f);
-      if (f.suggestion) draft += `  Suggestion: \`${stripSymbols(f.suggestion)}\`\n`;
-    }
-    draft += '\n';
-  }
-
-  const minor = [...result.mediumSeverityFindings, ...result.lowSeverityFindings];
-  if (minor.length > 0) {
-    draft += 'Minor Changes / Suggestions:\n';
-    for (const f of minor) draft += findingLine(f);
-  }
-  return draft;
+/** "@login ", or nothing when nobody would read it. */
+export const mention = (login: string): string => {
+  const name = login.trim();
+  return !name || NOT_A_PERSON.test(name) ? '' : `@${name} `;
 };
 
-/** Draft from the findings that two or more tools reported. Empty when there are none. */
-export const buildAgreedDraft = (findings: ComparedFinding[]): string => {
-  const agreed = findings.filter((f) => f.agreed);
-  if (agreed.length === 0) return '';
-  const items = agreed.map(({ severity, reports }) =>
-    findingLine((reports.find(({ finding }) => finding.severity === severity) ?? reports[0]).finding)
-  );
-  return `Thanks for the pull request. Please look at these points:\n\n${items.join('')}`;
+/** Starts a comment with the mention. Without one, the text gets a capital letter. */
+export const addressed = (login: string, text: string): string => {
+  const start = mention(login);
+  return start ? start + text : text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-export const buildDraftForView = (view: AiView | null, runs: AiRuns): string => {
-  if (!view) return '';
-  if (view === 'compare') return buildAgreedDraft(compareFindings(finishedReviews(runs)));
-  const result = runs[view]?.reviewed?.result;
-  return result ? buildReviewDraft(result) : '';
+/** True when the text says something besides the mention at its start. */
+export const saysSomething = (text: string): boolean => text.trim().replace(/^@[\w-]+[\s,:]*/, '') !== '';
+
+export interface CommitCounts {
+  total: number | null;
+  unsigned: number | null;
+}
+
+const unsignedText = ({ total, unsigned }: CommitCounts): string => {
+  if (total === 1) return 'your commit is not signed off yet';
+  if (!total || !unsigned) return 'some of your commits are not signed off yet';
+  if (unsigned >= total) return `your ${total} commits are not signed off yet`;
+  return `${unsigned} of your ${total} commits ${unsigned === 1 ? 'is' : 'are'} not signed off yet`;
 };
+
+export const signOffDraft = (author: string, commits: CommitCounts): string => {
+  const steps = `\`\`\`\ngit rebase --signoff HEAD~${commits.total || 'N'}\ngit push --force-with-lease\n\`\`\``;
+  const hint = commits.total ? '' : '\n\nN is the number of your commits.';
+  return addressed(author, `${unsignedText(commits)}. Can you run this on your branch?\n\n${steps}${hint}`);
+};
+
+export const conflictsDraft = (author: string, targetBranch: string): string =>
+  addressed(author, `this conflicts with \`${targetBranch}\` now. Can you rebase on the latest \`${targetBranch}\` and push again?`);

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { AiToolId, PublicSettings, SettingsUpdate, Repository, PullRequest, ReviewSession, ReviewResult, DiscussionSummary, RepositoryContext, WorkerLog } from '@cabin/shared';
+import { AiToolId, PublicSettings, SettingsUpdate, Repository, PullRequest, ReviewSession, ReviewResult, DiscussionSummary, InlineComment, RepositoryContext, WorkerLog } from '@cabin/shared';
 import { isSameRun, pullKey, pullRef, TOOL_LABELS } from './lib/ai';
 import { errorMessage, isNotFoundError } from './lib/errors';
 
@@ -21,6 +21,8 @@ interface ActiveReviewState {
   discussionSummary: DiscussionSummary | null;
   repositoryContext: RepositoryContext | null;
   workerLogs: WorkerLog[];
+  prCommitCount: number | null;
+  unsignedCommitCount: number | null;
   /** Folder of the local copy. Null when there is none; nothing but "Open local folder" needs it. */
   localPath: string | null;
   /** Current step while a local copy is downloaded. */
@@ -66,7 +68,8 @@ interface CabinStore {
   submitReviewDecision: (
     action: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
     comment: string,
-    reviewResult?: ReviewResult | null
+    reviewResult?: ReviewResult | null,
+    inline?: { comments: InlineComment[]; headSha: string }
   ) => Promise<void>;
   resolveReviewLocally: (owner: string, repo: string, prNumber: number, comment: string) => Promise<void>;
   addLabels: (labels: string[]) => Promise<void>;
@@ -84,6 +87,8 @@ const emptyActiveReview = (): ActiveReviewState => ({
   discussionSummary: null,
   repositoryContext: null,
   workerLogs: [],
+  prCommitCount: null,
+  unsignedCommitCount: null,
   localPath: null,
   copyStep: null,
   copyError: null,
@@ -262,7 +267,7 @@ export const useCabinStore = create<CabinStore>((set, get) => {
       }
     },
 
-    submitReviewDecision: async (action, comment, reviewResult = null) => {
+    submitReviewDecision: async (action, comment, reviewResult = null, inline) => {
       const { pullRequest } = get().activeReview;
       if (!pullRequest) throw new Error('The pull request is not loaded.');
 
@@ -272,7 +277,8 @@ export const useCabinStore = create<CabinStore>((set, get) => {
         pullRequest.prNumber,
         action,
         comment,
-        reviewResult
+        reviewResult,
+        inline
       );
 
       patchPullRequest(pullRequest.id, () => ({

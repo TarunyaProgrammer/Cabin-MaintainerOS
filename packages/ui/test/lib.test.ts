@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { PublicSettings, ReviewResult } from '@cabin/shared';
+import type { PublicSettings } from '@cabin/shared';
 import { countDecisions, sessionDecision } from '../src/lib/decisions';
-import { buildReviewDraft } from '../src/lib/draft';
 import { errorMessage, isNotFoundError } from '../src/lib/errors';
 import { isSamePullRequest, parseReviewParams, reviewPath } from '../src/lib/routes';
 import { buildSettingsUpdate } from '../src/lib/settings';
@@ -78,24 +77,5 @@ describe('buildSettingsUpdate', () => {
       aiToolPaths: { codex: '/c' },
     });
     expect(buildSettingsUpdate(current, { ...form, aiToolPaths: { antigravity: '' } })).toEqual({ aiToolPaths: {} });
-  });
-});
-
-describe('buildReviewDraft', () => {
-  it('opens neutrally and lists serious findings', () => {
-    const result: ReviewResult = {
-      summary: 'Unsafe query.',
-      overallRisk: 'high',
-      confidence: 90,
-      highSeverityFindings: [{ file: 'a.ts', line: 3, description: 'SQL injection', severity: 'high' }],
-      mediumSeverityFindings: [],
-      lowSeverityFindings: [],
-      filesMentioned: [],
-      suggestions: [],
-      estimatedApprovalRecommendation: 'request_changes',
-    };
-    const draft = buildReviewDraft(result);
-    expect(draft).not.toMatch(/great work|XD/i);
-    expect(draft).toContain('- **a.ts:3**: SQL injection');
   });
 });

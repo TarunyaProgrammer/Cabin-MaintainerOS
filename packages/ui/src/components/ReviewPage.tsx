@@ -7,29 +7,32 @@ import { finishedReviews, itemRef, resolveView, reviewForDecision, runsFor, type
 import { checkRuns, stepError } from '../lib/checks';
 import { allFindings, compareFindings } from '../lib/compare';
 import { readDiscussion } from '../lib/discussion';
-import { APPROVE_DRAFT, buildDraftForView, REQUEST_CHANGES_DRAFT } from '../lib/draft';
 import { openOnGitHub } from '../lib/github';
 import { itemKey } from '../lib/inbox';
-import { isActive, markOutdated, roundEntries, type RoundEntry } from '../lib/review-jobs';
+import { commentSource, NO_EDITS, writingTool, type CommentEdits, type Decision, type Submission } from '../lib/review-comment';
+import { isActive, markOutdated, missingPoints, roundEntries, type RoundEntry } from '../lib/review-jobs';
 import { isSamePullRequest, parseReviewParams, reviewBackPath, reviewPath, type PullRequestRef } from '../lib/routes';
 import { useReviewJobsStore } from '../review-jobs-store';
 import { useCabinStore } from '../store';
 import { ChecksTab } from './review/ChecksTab';
 import { choresFor, rememberChore, type ChoreKind } from './review/chores';
-import { DecisionDialog, type DecisionKind } from './review/DecisionDialog';
+import { DecisionDialog } from './review/DecisionDialog';
 import { DescriptionTab } from './review/DescriptionTab';
 import { DiscussionTab } from './review/DiscussionTab';
 import { FindingsTab } from './review/FindingsTab';
 import { ReviewHeader, type MenuEntry } from './review/ReviewHeader';
 import { RunReview } from './review/RunReview';
 import { SideColumn } from './review/SideColumn';
+import { ResolveLocallyDialog } from './ResolveLocallyDialog';
 import { EmptyState } from './ui/EmptyState';
 
 const TABS = { findings: 'Findings', description: 'Description', discussion: 'Discussion', checks: 'Checks' };
 type Tab = keyof typeof TABS;
 const TAB_IDS = Object.keys(TABS) as Tab[];
 
-const SENT: Record<DecisionKind, string> = {
+type Outcome = Decision | 'RESOLVE_LOCALLY';
+
+const SENT: Record<Outcome, string> = {
   APPROVE: 'Approved on GitHub.',
   REQUEST_CHANGES: 'Changes requested on GitHub.',
   COMMENT: 'Comment posted on GitHub.',
@@ -110,10 +113,9 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef; pullRequest: PullReque
   const now = useNow();
   const defaultTool = useCabinStore((state) => state.settings.aiTool);
   const history = useCabinStore((state) => state.history);
-  const { headSha, loadedAt, discussionSummary, repositoryContext, workerLogs, localPath, copyStep, copyError } = useCabinStore(
-    (state) => state.activeReview
-  );
-  const { submitReviewDecision, resolveReviewLocally, openLocalFolder, downloadLocalCopy } = useCabinStore.getState();
+  const { headSha, loadedAt, discussionSummary, repositoryContext, workerLogs, localPath, copyStep, copyError, prCommitCount, unsignedCommitCount } =
+    useCabinStore((state) => state.activeReview);
+  const { submitReviewDecision, openLocalFolder, downloadLocalCopy } = useCabinStore.getState();
   const { queue, markSeen, finishRound } = useReviewJobsStore.getState();
   const { jobs, round, decided } = useReviewJobsStore();
 
@@ -128,8 +130,12 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef; pullRequest: PullReque
   const tab = chosenTab ?? (Object.keys(runs).length > 0 ? 'findings' : 'description');
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
 
-  const [dialog, setDialog] = useState<{ kind: DecisionKind; draft: string; chore?: ChoreKind } | null>(null);
-  const [sent, setSent] = useState<DecisionKind | null>(null);
+  const [dialog, setDialog] = useState<{ decision: Decision; chore?: { kind: ChoreKind; draft: string } } | 'resolve_locally' | null>(null);
+  const source = useMemo(() => commentSource(view, runs), [view, runs]);
+  // Kept while the dialog is closed, so nothing the user wrote is lost before it is sent.
+  const [edits, setEdits] = useState<CommentEdits>(NO_EDITS);
+  const [choreEdits, setChoreEdits] = useState<CommentEdits>(NO_EDITS);
+  const [sent, setSent] = useState<Outcome | null>(null);
 
   // The review panel leads to one tool's result, also when this page is already open.
   useEffect(() => {
@@ -151,7 +157,7 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef; pullRequest: PullReque
   const findingCount = useMemo(() => {
     if (view === 'compare') return compareFindings(finishedReviews(runs)).length;
     const result = view && runs[view]?.reviewed?.result;
-    return result ? allFindings({ result }).length : null;
+    return result ? allFindings({ result }).length + missingPoints(result).length : null;
   }, [view, runs]);
   const counts: Record<Tab, number | null> = {
     findings: findingCount,
@@ -183,17 +189,24 @@ const ReviewWorkspace: React.FC<{ target: PullRequestRef; pullRequest: PullReque
     setTab('findings');
   };
 
-  const submit = async (comment: string) => {
-    if (!dialog) return;
-    if (dialog.kind === 'RESOLVE_LOCALLY') {
-      await resolveReviewLocally(pullRequest.repoOwner, pullRequest.repoName, pullRequest.prNumber, comment);
-    } else {
-      await submitReviewDecision(dialog.kind, comment, reviewResult);
-      if (dialog.chore) rememberChore(dialog.chore, pullRequest.id);
-    }
+  const finish = (outcome: Outcome) => {
     finishRound(ref);
-    setSent(dialog.kind);
+    setSent(outcome);
     setDialog(null);
+  };
+
+  const submit = async (decision: Decision, { comment, inline }: Submission) => {
+    if (!dialog || dialog === 'resolve_locally') return;
+    await submitReviewDecision(decision, comment, reviewResult, inline);
+    if (dialog.chore) rememberChore(dialog.chore.kind, pullRequest.id);
+    else setEdits(NO_EDITS);
+    finish(decision);
+  };
+
+  const reviewAgain = async () => {
+    setDialog(null);
+    const tools = view === 'compare' ? finishedReviews(runs).map((review) => review.tool) : view ? [view] : [];
+    for (const tool of tools) await run(tool);
   };
 
   const buildChatContext = () => `
@@ -204,18 +217,22 @@ AI Summary Findings: ${reviewResult?.summary || 'None'}
 High Severity: ${JSON.stringify(reviewResult?.highSeverityFindings || [])}
 Medium Severity: ${JSON.stringify(reviewResult?.mediumSeverityFindings || [])}
 Low Severity: ${JSON.stringify(reviewResult?.lowSeverityFindings || [])}
+Missing from the linked issue: ${JSON.stringify(reviewResult?.missing || [])}
 Discussion Summary: ${discussionSummary?.summary || 'None'}
 `;
 
-  const chores = choresFor(pullRequest, (chore, draft) => setDialog({ kind: 'COMMENT', draft, chore }));
+  const chores = choresFor(pullRequest, { total: prCommitCount, unsigned: unsignedCommitCount }, (kind, draft) => {
+    setChoreEdits(NO_EDITS);
+    setDialog({ decision: 'COMMENT', chore: { kind, draft } });
+  });
   const menu: MenuEntry[] = [
-    { label: 'Comment', onSelect: () => setDialog({ kind: 'COMMENT', draft: '' }) },
+    { label: 'Comment', onSelect: () => setDialog({ decision: 'COMMENT' }) },
     ...chores.map(({ label, asked, open }) => ({ label, hint: asked ? 'Asked' : undefined, onSelect: open })),
     { label: 'Open on GitHub', onSelect: () => openOnGitHub(`${target.owner}/${target.repo}`, `/pull/${target.prNumber}`) },
     localPath
       ? { label: 'Open local folder', onSelect: () => void openLocalFolder(target.owner, target.repo) }
       : { label: 'Download a local copy', disabled: copyStep !== null, onSelect: () => void downloadLocalCopy() },
-    { label: 'Resolve locally', onSelect: () => setDialog({ kind: 'RESOLVE_LOCALLY', draft: '' }) },
+    { label: 'Resolve locally', onSelect: () => setDialog('resolve_locally') },
   ];
 
   const onTabKey = (event: React.KeyboardEvent) => {
@@ -238,10 +255,8 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
         currentKey={key}
         onOpen={openEntry}
         onBack={() => navigate(reviewBackPath(location.state))}
-        onApprove={() => setDialog({ kind: 'APPROVE', draft: APPROVE_DRAFT })}
-        onRequestChanges={() =>
-          setDialog({ kind: 'REQUEST_CHANGES', draft: buildDraftForView(view, runs) || REQUEST_CHANGES_DRAFT })
-        }
+        onApprove={() => setDialog({ decision: 'APPROVE' })}
+        onRequestChanges={() => setDialog({ decision: 'REQUEST_CHANGES' })}
       />
 
       <div role="status">
@@ -323,8 +338,24 @@ Discussion Summary: ${discussionSummary?.summary || 'None'}
         <SideColumn pullRequest={pullRequest} chores={chores} onShowChecks={() => setTab('checks')} />
       </div>
 
-      {dialog && (
-        <DecisionDialog key={dialog.kind} kind={dialog.kind} draft={dialog.draft} onSubmit={submit} onClose={() => setDialog(null)} />
+      {dialog === 'resolve_locally' && (
+        <ResolveLocallyDialog review={pullRequest} onResolved={() => finish('RESOLVE_LOCALLY')} onClose={() => setDialog(null)} />
+      )}
+      {dialog && dialog !== 'resolve_locally' && (
+        <DecisionDialog
+          author={pullRequest.author}
+          itemRef={ref}
+          tool={writingTool(view)}
+          initial={dialog.decision}
+          source={dialog.chore ? null : source}
+          request={dialog.chore?.draft}
+          hasQuestion={discussion.questions.length > 0}
+          edits={dialog.chore ? choreEdits : edits}
+          onEdit={(patch) => (dialog.chore ? setChoreEdits : setEdits)((current) => ({ ...current, ...patch }))}
+          onSubmit={submit}
+          onReviewAgain={() => void reviewAgain()}
+          onClose={() => setDialog(null)}
+        />
       )}
     </div>
   );

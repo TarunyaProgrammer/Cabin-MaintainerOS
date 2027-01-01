@@ -1,8 +1,17 @@
 import { randomUUID } from 'crypto';
 import type { CabinDatabase, StoredReviewJob } from '@cabin/database';
-import { fetchPullDiff, GitHubService, redactSecrets } from '@cabin/github';
-import { CliProvider } from '@cabin/providers';
-import { AI_TOOL_LABELS, AiLogEvent, AiToolId, ItemRef, ReviewJob, ReviewRequest, ReviewResult } from '@cabin/shared';
+import { fetchReviewContext, GitHubService, redactSecrets } from '@cabin/github';
+import { AIProvider, CliProvider } from '@cabin/providers';
+import {
+  AI_TOOL_LABELS,
+  AiLogEvent,
+  AiToolId,
+  ItemRef,
+  ReviewJob,
+  ReviewRequest,
+  ReviewResult,
+  WritingStyle,
+} from '@cabin/shared';
 import type { ResolvedTool } from '../ai-tool';
 import { isSameItem } from '../prefs-service';
 
@@ -30,12 +39,15 @@ export interface ReviewQueueDependencies {
   onLog(event: ReviewLogEvent): void;
   /** The queue became empty after at least one review ended by itself. */
   onBatchFinished(summary: BatchSummary): void;
+  /** How the user writes. Never rejects. */
+  getStyle(): Promise<WritingStyle>;
   /** Replaced in tests. */
-  fetchDiff?: typeof fetchPullDiff;
-  review?(tool: AiToolId, request: Parameters<CliProvider['review']>[0]): Promise<ReviewResult>;
+  fetchContext?: typeof fetchReviewContext;
+  createProvider?(tool: AiToolId): Pick<AIProvider, 'review' | 'writeComments'>;
 }
 
-const isRunning = ({ state }: ReviewJob) => state === 'fetching' || state === 'reviewing';
+const isRunning = ({ state }: ReviewJob) => 
+  state === 'fetching' || state === 'reviewing' || state === 'writing';
 const isActive = (job: ReviewJob) => job.state === 'waiting' || isRunning(job);
 const hasNoResult = ({ state }: ReviewJob) => state === 'failed' || state === 'cancelled';
 const isSameTarget = (a: Pick<ReviewJob, 'ref' | 'tool'>, b: Pick<ReviewJob, 'ref' | 'tool'>) =>
@@ -232,21 +244,26 @@ export class ReviewQueueService {
       isToolStep = false;
       const client = await this.deps.getClient();
       if (!client) throw new Error('No GitHub token is saved. Add one in Settings.');
-      const { diff, headSha, incomplete } = await (this.deps.fetchDiff ?? fetchPullDiff)(client, ref, signal);
+      const style = this.deps.getStyle(); // The first time this reads the user's comments, so it starts early
+      const context = await (this.deps.fetchContext ?? fetchReviewContext)(client, ref, signal);
       if (signal.aborted) return;
-      if (!diff.trim()) throw new Error('This pull request changes nothing, so there is nothing to review.');
+      if (!context.diff.trim()) throw new Error('This pull request changes nothing, so there is nothing to review.');
 
-      update({ state: 'reviewing', headSha });
+      update({ state: 'reviewing', headSha: context.headSha });
       isToolStep = true;
-      const result = await this.review(tool, {
-        diff,
-        incomplete,
+      const provider = this.deps.createProvider?.(tool) ?? new CliProvider(tool);
+      const run = {
+        context,
         prNumber: ref.number,
         executablePath,
         signal,
-        onLog: (chunk) =>
+        onLog: (chunk: string) =>
           this.deps.onLog({ jobId: id, owner: ref.owner, repo: ref.repo, prNumber: ref.number, tool, chunk }),
-      });
+      };
+      const review = await provider.review(run);
+      if (signal.aborted) return;
+      update({ state: 'writing' });
+      const result = await provider.writeComments({ ...run, review, style: await style });
       if (!signal.aborted) this.finishReady(id, result);
     } catch (err: any) {
       if (!signal.aborted) this.finishFailed(id, redactSecrets(String(err?.message || err)), isToolStep);
@@ -254,10 +271,6 @@ export class ReviewQueueService {
       if (this.runs.get(id) === controller) this.runs.delete(id);
       this.startNext();
     }
-  }
-
-  private review(tool: AiToolId, request: Parameters<CliProvider['review']>[0]): Promise<ReviewResult> {
-    return this.deps.review ? this.deps.review(tool, request) : new CliProvider(tool).review(request);
   }
 
   private finishReady(id: string, result: ReviewResult): void {

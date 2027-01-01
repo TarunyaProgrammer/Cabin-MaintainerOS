@@ -19,6 +19,7 @@ import { AutomationService } from './automation/automation-service';
 import { createWindow, hardenWebContents, isTrustedSender } from './window';
 import { createWorkspaceServices } from './workspace-setup';
 import { createReviewQueue } from './review-queue/setup';
+import { WritingStyleService } from './writing-style-service';
 
 const INITIAL_SYNC_DELAY_MS = 3000;
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
@@ -159,10 +160,13 @@ async function createContext(): Promise<IpcContext> {
   });
   await workspaceServices.notifications.start();
 
+  const writingStyle = new WritingStyleService(db, async () => (await findGitHub())?.client ?? null);
+
   const reviews = createReviewQueue({
     db,
     settings,
     prefs: workspaceServices.prefs,
+    writingStyle,
     getClient: async () => (await findGitHub())?.client ?? null,
     send,
     showWindow: showMainWindow,
@@ -177,6 +181,7 @@ async function createContext(): Promise<IpcContext> {
     issues,
     automation,
     reviews,
+    writingStyle,
     ...workspaceServices,
     reposDir,
     getGitHub,

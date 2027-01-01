@@ -1,6 +1,7 @@
 import { Octokit } from 'octokit';
 import { PullRequest, CheckStatus } from '@cabin/shared';
 import { ACTOR_FIELDS, actorLogin, graphqlKeepingPartialData, mapCiStatus, nodesOf, redactSecrets, sameLogin } from './common';
+import { InlineReview, ReviewEvent, submitReview } from './submit-review';
 
 export { redactSecrets } from './common';
 export * from './inbox';
@@ -17,6 +18,9 @@ export * from './issue-templates';
 export * from './weekly-report';
 export * from './pull-diff';
 export * from './repository-files';
+export * from './review-context';
+export * from './submit-review';
+export * from './conversations';
 
 const PAGE_SIZE = 100;
 const SEARCH_PAGE_SIZE = 25; // Larger pages of these nested nodes risk GitHub query timeouts
@@ -340,21 +344,16 @@ export class GitHubService {
     });
   }
 
+  /** With `inline`, the comments are tied to the reviewed commit and refused when the pull request moved on. */
   async submitReview(
     owner: string,
     repo: string,
     prNumber: number,
-    event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
-    body: string
+    event: ReviewEvent,
+    body: string,
+    inline?: InlineReview
   ): Promise<void> {
-    const octokit = this.getOctokit();
-    await octokit.rest.pulls.createReview({
-      owner,
-      repo,
-      pull_number: prNumber,
-      event,
-      body,
-    });
+    await submitReview(this.getOctokit(), { owner, repo, number: prNumber }, event, body, inline);
   }
 
   async addLabels(owner: string, repo: string, prNumber: number, labels: string[]): Promise<void> {

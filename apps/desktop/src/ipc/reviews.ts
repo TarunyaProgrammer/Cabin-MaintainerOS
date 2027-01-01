@@ -7,6 +7,7 @@ import { cloneKey, cloneLock } from '../clones';
 import { getLocalReviewState, recordDecision } from '../review-history';
 import {
   CommentSchema,
+  InlineReviewSchema,
   NullableReviewResultSchema,
   OwnerSchema,
   PrNumberSchema,
@@ -79,9 +80,10 @@ export function registerReviewHandlers(ctx: IpcContext): void {
       ReviewActionSchema,
       CommentSchema,
       NullableReviewResultSchema,
+      InlineReviewSchema.optional(),
     ]),
-    async (owner, repo, prNumber, action, comment, reviewResult) => {
-      await (await ctx.getGitHub()).submitReview(owner, repo, prNumber, action, comment);
+    async (owner, repo, prNumber, action, comment, reviewResult, inline) => {
+      await (await ctx.getGitHub()).submitReview(owner, repo, prNumber, action, comment, inline);
       await recordDecision(ctx.db, { owner, repo, prNumber, decision: DECISIONS[action], comment, reviewResult });
     }
   );

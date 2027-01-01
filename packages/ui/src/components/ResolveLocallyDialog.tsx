@@ -4,7 +4,11 @@ import { errorMessage } from '../lib/errors';
 import { useCabinStore } from '../store';
 import { Dialog } from './inbox/Dialog';
 
-export const ResolveLocallyDialog: React.FC<{ review: PullRequest; onClose: () => void }> = ({ review, onClose }) => {
+export const ResolveLocallyDialog: React.FC<{
+  review: PullRequest;
+  onResolved?: () => void;
+  onClose: () => void;
+}> = ({ review, onResolved, onClose }) => {
   const resolveReviewLocally = useCabinStore((state) => state.resolveReviewLocally);
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
@@ -15,6 +19,7 @@ export const ResolveLocallyDialog: React.FC<{ review: PullRequest; onClose: () =
     setError(null);
     try {
       await resolveReviewLocally(review.repoOwner, review.repoName, review.prNumber, comment);
+      onResolved?.();
       onClose();
     } catch (err) {
       setError(errorMessage(err));

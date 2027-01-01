@@ -101,8 +101,14 @@ describe('failed changes', () => {
 
   it('passes a null result when no AI review was run', async () => {
     await store().submitReviewDecision('APPROVE', 'text');
-    expect(api.submitDecision).toHaveBeenCalledWith('o', 'a', 1, 'APPROVE', 'text', null);
+    expect(api.submitDecision).toHaveBeenCalledWith('o', 'a', 1, 'APPROVE', 'text', null, undefined);
     expect(store().activeReview.pullRequest?.reviewStatus).toBe('approve');
+  });
+
+  it('hands over the comments on lines', async () => {
+    const inline = { comments: [{ path: 'a.ts', line: 3, body: 'x' }], headSha: 'abc' };
+    await store().submitReviewDecision('COMMENT', 'text', null, inline);
+    expect(api.submitDecision).toHaveBeenCalledWith('o', 'a', 1, 'COMMENT', 'text', null, inline);
   });
 
   it('rejects for local resolution, labels and settings', async () => {

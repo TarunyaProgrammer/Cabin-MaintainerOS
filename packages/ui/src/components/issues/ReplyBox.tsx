@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import type { IssueItem } from '@cabin/shared';
 import { useIssuesStore } from '../../issues-store';
 import { itemKey } from '../../lib/inbox';
+import { useAiWriter, WriteWithAi } from '../ai/AiWriter';
 import { WritePreview } from './WritePreview';
 
 export const ReplyBox: React.FC<{ item: IssueItem; onLeave: () => void }> = ({ item, onLeave }) => {
@@ -12,6 +13,12 @@ export const ReplyBox: React.FC<{ item: IssueItem; onLeave: () => void }> = ({ i
   const { setReply, sendReply, requestReply } = useIssuesStore.getState();
   const field = useRef<HTMLTextAreaElement>(null);
   const sending = pending === 'comment';
+  const writer = useAiWriter({
+    ref: { owner: item.owner, repo: item.repo, number: item.number },
+    kind: 'issue_reply',
+    text: body,
+    onText: (text) => setReply(key, text),
+  });
 
   useEffect(() => {
     if (!requested) return;
@@ -22,7 +29,7 @@ export const ReplyBox: React.FC<{ item: IssueItem; onLeave: () => void }> = ({ i
   }, [requested]);
 
   const send = () => {
-    if (body.trim() && !pending) void sendReply(item);
+    if (body.trim() && !pending && !writer.busy) void sendReply(item);
   };
 
   return (
@@ -37,7 +44,7 @@ export const ReplyBox: React.FC<{ item: IssueItem; onLeave: () => void }> = ({ i
         label="Reply"
         value={body}
         rows={body ? 4 : 2}
-        disabled={sending}
+        disabled={sending || writer.busy}
         textareaRef={field}
         placeholder="Write a comment"
         onChange={(value) => setReply(key, value)}
@@ -51,14 +58,14 @@ export const ReplyBox: React.FC<{ item: IssueItem; onLeave: () => void }> = ({ i
           }
         }}
       />
-      {body.trim() && (
-        <div className="flex items-center justify-end gap-3">
-          <span className="text-xs text-zinc-600">Draft kept on this computer</span>
-          <button type="submit" disabled={Boolean(pending)} title="⌘ Enter" className="ui-button-primary !px-4 !py-1.5">
+      <div className="flex min-h-8 items-start justify-between gap-3">
+        <WriteWithAi writer={writer} text={body} hasQuestion={item.awaitingReply || item.requests.length > 0} />
+        {body.trim() && (
+          <button type="submit" disabled={Boolean(pending) || writer.busy} title="⌘ Enter" className="ui-button-primary !px-4 !py-1.5">
             {sending ? 'Sending…' : 'Comment'}
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </form>
   );
 };

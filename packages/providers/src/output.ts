@@ -1,43 +1,17 @@
 import type { z } from 'zod';
-import { ReviewResult, ReviewResultSchema } from '@cabin/shared';
 
 const MAX_JSON_CANDIDATES = 200;
 const EXCERPT_CHARS = 300;
 
-const text = { type: 'string' };
-const listOf = (items: object) => ({ type: 'array', items });
-// Every property is required, as strict structured output demands, so optional ones may be null.
-const strictObject = (properties: Record<string, object>) => ({
+export const text = { type: 'string' };
+export const flag = { type: 'boolean' };
+export const listOf = (items: object) => ({ type: 'array', items });
+/** Every property is required, as strict structured output demands, so optional ones may be null. */
+export const strictObject = (properties: Record<string, object>) => ({
   type: 'object',
   properties,
   required: Object.keys(properties),
   additionalProperties: false,
-});
-const findings = (severity: string) =>
-  listOf(
-    strictObject({
-      file: text,
-      line: { type: ['integer', 'null'] },
-      description: text,
-      severity: { type: 'string', enum: [severity] },
-      suggestion: { type: ['string', 'null'] },
-    })
-  );
-
-/** JSON Schema of a review, for tools that can enforce one. Answers are still validated by parseReview. */
-export const REVIEW_JSON_SCHEMA = strictObject({
-  summary: text,
-  overallRisk: { type: 'string', enum: ReviewResultSchema.shape.overallRisk.options },
-  confidence: { type: 'number' },
-  highSeverityFindings: findings('high'),
-  mediumSeverityFindings: findings('medium'),
-  lowSeverityFindings: findings('low'),
-  filesMentioned: listOf(text),
-  suggestions: listOf(text),
-  estimatedApprovalRecommendation: {
-    type: 'string',
-    enum: ReviewResultSchema.shape.estimatedApprovalRecommendation.options,
-  },
 });
 
 const compact = (value: string) => value.trim().replace(/\s+/g, ' ');
@@ -52,15 +26,6 @@ export function excerpt(output: string): string {
 export function excerptEnd(output: string): string {
   const line = compact(output);
   return line.length > EXCERPT_CHARS ? `Output: ...${line.slice(-EXCERPT_CHARS)}` : excerpt(line);
-}
-
-const AnsweredReviewSchema = ReviewResultSchema.omit({ tool: true }).refine(
-  ({ confidence }) => confidence >= 0 && confidence <= 100,
-  { path: ['confidence'], message: 'must be between 0 and 100' }
-);
-
-export function parseReview(label: string, output: string): ReviewResult {
-  return parseAnswer(label, 'review', AnsweredReviewSchema, output);
 }
 
 /** Finds the one JSON object in an answer that fits the schema. `noun` names it in error messages. */
