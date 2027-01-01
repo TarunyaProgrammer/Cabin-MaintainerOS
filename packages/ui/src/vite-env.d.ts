@@ -9,6 +9,7 @@ import {
   AiLogEvent,
   AiToolId,
   AiToolStatus,
+  ActivityStatus,
   AppNotification,
   InboxSnapshot,
   InlineComment,
@@ -132,6 +133,9 @@ export interface ElectronAPI {
   createWeeklyReport: (input: { from: string; to: string; repositories: string[] }) => Promise<WeeklyReport>;
   onAutomationUpdated: (callback: () => void) => () => void;
   /** Cached, no network. */
+  getActivity(): Promise<ActivityStatus>;
+  refreshActivity(): Promise<ActivityStatus>;
+  onActivityUpdated(cb: (status: ActivityStatus) => void): () => void;
   getWorkspace(): Promise<WorkspaceOverview>;
   refreshWorkspace(force?: boolean): Promise<WorkspaceOverview>;
   onWorkspaceUpdated(cb: (w: WorkspaceOverview) => void): () => void;

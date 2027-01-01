@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AppNotification, ItemRef, Note, Snooze, WorkspaceOverview, WorkspacePrefs } from '@cabin/shared';
+import type { ActivityStatus, AppNotification, ItemRef, Note, Snooze, WorkspaceOverview, WorkspacePrefs } from '@cabin/shared';
 import { errorMessage } from './lib/errors';
 import { mergeOrder, orderRepositories, repoId, sameId, toggleId } from './lib/repos';
 import { useCabinStore } from './store';
@@ -14,11 +14,14 @@ interface WorkspaceStore {
   snoozes: Snooze[];
   notes: Note[];
   notifications: AppNotification[];
+  /** Null until it was loaded. */
+  activity: ActivityStatus | null;
 
   applyOverview: (overview: WorkspaceOverview) => void;
   /** Everything that is stored locally. No network. */
   loadCached: () => Promise<void>;
   refresh: (force?: boolean) => Promise<void>;
+  refreshActivity: () => Promise<void>;
 
   // Failures are undone and shown in the error banner, so these never reject.
   /** Shows the change at once. `change` may run again on newer preferences, so keep it pure. */
@@ -38,7 +41,7 @@ export const EMPTY_PREFS: WorkspacePrefs = {
   repoOrder: [],
   hiddenRepos: [],
   savedViews: [],
-  desktopNotifications: ['new_pull_request', 'claim_requested'],
+  desktopNotifications: ['new_pull_request', 'claim_requested', 'needs_reply'],
   quietHours: null,
 };
 
@@ -89,6 +92,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     snoozes: [],
     notes: [],
     notifications: [],
+    activity: null,
 
     applyOverview: (overview) => {
       const current = get().overview?.fetchedAt;
@@ -110,6 +114,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
         attempt('snoozes', async () => set({ snoozes: await api.getSnoozes() })),
         attempt('notes', async () => set({ notes: await api.getNotes() })),
         attempt('notifications', async () => set({ notifications: await api.getNotifications() })),
+        attempt('activity', async () => set({ activity: await api.getActivity() })),
       ]);
     },
 
@@ -118,6 +123,10 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
         inFlight = null;
       });
       return inFlight;
+    },
+
+    refreshActivity: async () => {
+      await attempt('activity', async () => set({ activity: await window.electronAPI.refreshActivity() }));
     },
 
     updatePrefs: (change) => {

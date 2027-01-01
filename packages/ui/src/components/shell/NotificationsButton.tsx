@@ -1,37 +1,20 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
-import type { AppNotification, NotificationKind } from '@cabin/shared';
-import { unreadCount, useNow, useOpenItem } from '../../hooks';
+import { unreadCount, useNow, useOpenNotification } from '../../hooks';
 import { relativeAge } from '../../lib/inbox';
-import { issuePath } from '../../lib/routes';
+import { KIND_TEXT } from '../../lib/activity';
 import { useWorkspaceStore } from '../../workspace-store';
 import { Popover } from '../ui/Popover';
 
-const KIND_TEXT: Record<NotificationKind, string> = {
-  new_pull_request: 'New pull request',
-  ci_needs_approval: 'CI needs approval',
-  ready_to_merge: 'Ready to merge',
-  claim_requested: 'Issue requested',
-  contributor_updated: 'Contributor pushed changes',
-};
+/** More would make the list slow to open. */
+const MAX_LISTED = 200;
 
 export const NotificationsButton: React.FC = () => {
   const notifications = useWorkspaceStore((state) => state.notifications);
   const markRead = useWorkspaceStore((state) => state.markRead);
-  const navigate = useNavigate();
-  const openItem = useOpenItem();
+  const open = useOpenNotification();
   const now = useNow();
   const unread = unreadCount(notifications);
-
-  const open = (notification: AppNotification) => {
-    if (!notification.read) void markRead([notification.id]);
-    if (notification.kind === 'claim_requested') {
-      navigate(issuePath(notification.ref));
-    } else {
-      openItem(notification.ref);
-    }
-  };
 
   return (
     <Popover
@@ -66,11 +49,11 @@ export const NotificationsButton: React.FC = () => {
           </div>
           {notifications.length === 0 ? (
             <p className="px-3 pb-4 pt-1 text-zinc-600">
-              New pull requests, workflow runs to approve and issue requests appear here.
+              Comments, reviews, new pull requests and issue requests appear here.
             </p>
           ) : (
             <ul>
-              {notifications.map((notification) => (
+              {notifications.slice(0, MAX_LISTED).map((notification) => (
                 <li key={notification.id}>
                   <button
                     type="button"
@@ -89,8 +72,13 @@ export const NotificationsButton: React.FC = () => {
                         {!notification.read && <span className="sr-only">Unread: </span>}
                         <bdi>{notification.title}</bdi>
                       </span>
+                      {notification.excerpt && (
+                        <span className="block truncate text-zinc-600">
+                          <bdi>{notification.excerpt}</bdi>
+                        </span>
+                      )}
                       <span className="block truncate text-xs text-zinc-600">
-                        {KIND_TEXT[notification.kind]}, {notification.ref.repo} #{notification.ref.number},{' '}
+                        {notification.needsReply ? 'Needs your reply' : KIND_TEXT[notification.kind]}, {notification.ref.repo} #{notification.ref.number},{' '}
                         {relativeAge(notification.createdAt, now)}
                       </span>
                     </span>

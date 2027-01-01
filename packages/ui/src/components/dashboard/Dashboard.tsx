@@ -6,6 +6,7 @@ import { getPeriod, parsePeriodKind, suggestPeriodKind, type PeriodKind } from '
 import { useCabinStore } from '../../store';
 import { useWorkspaceStore } from '../../workspace-store';
 import { EmptyState } from '../ui/EmptyState';
+import { AwayPanel } from './AwayPanel';
 import { GlancePanel } from './GlancePanel';
 import { RepositoriesPanel } from './RepositoriesPanel';
 import { TimelinePanel } from './TimelinePanel';
@@ -78,19 +79,22 @@ export const Dashboard: React.FC = () => {
   };
 
   return (
-    <div className="dashboard">
-      <UpNextPanel now={now} />
-      <TimelinePanel
-        repositories={visible}
-        pulls={pulls}
-        period={period}
-        offset={offset}
-        now={now}
-        onKind={changeKind}
-        onOffset={setOffset}
-      />
-      <RepositoriesPanel repositories={visible} hiddenCount={hidden.length} />
-      <GlancePanel overview={overview} repositories={visible} period={period} offset={offset} now={now} />
+    <div className="flex h-full flex-col">
+      <AwayPanel now={now} />
+      <div className="dashboard">
+        <UpNextPanel now={now} />
+        <TimelinePanel
+          repositories={visible}
+          pulls={pulls}
+          period={period}
+          offset={offset}
+          now={now}
+          onKind={changeKind}
+          onOffset={setOffset}
+        />
+        <RepositoriesPanel repositories={visible} hiddenCount={hidden.length} />
+        <GlancePanel overview={overview} repositories={visible} period={period} offset={offset} now={now} />
+      </div>
     </div>
   );
 };

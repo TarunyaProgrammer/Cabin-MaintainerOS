@@ -9,7 +9,7 @@
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
     "ipc": "src/ipc/{settings,reviews,review-jobs,ai,github,inbox,contributors,automation,workspace,util,issues}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
-    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/issue-service.ts, src/open-issues.ts (shared read), src/issue-draft.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/writing-style-service.ts, src/window.ts, src/validators.ts",
+    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/issue-service.ts, src/open-issues.ts (shared read), src/issue-draft.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/activity-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/writing-style-service.ts, src/window.ts, src/validators.ts",
     "reviewQueue": "src/review-queue/ (review-queue-service.ts runs the jobs, setup.ts connects it to Electron)",
     "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
   },
@@ -89,9 +89,19 @@ Throttle: 5m unless forced or the token changed. A part GitHub fails to return k
 * The history comes from three light searches (old and open, created in 365 days, older but closed in 365 days). A range over GitHub's 1000 results is split by date; `historyTruncated` is true when that is not enough.
 * `PrefsService` owns the documents `workspace-prefs`, `snoozes` and `notes`. Nothing in them is sent to GitHub. Each preference field is validated on its own when read. Updates use `WorkspacePrefsUpdateSchema`, because the shared schema's defaults would reset omitted fields.
 * A snooze ends when its time passes or the head SHA in the inbox differs from the recorded one.
-* `NotificationService.update()` runs after a snapshot was stored. It compares the documents `inbox` and `contributors` with the ones it saw before, through the pure `diffNotifications`, and keeps the latest 200 in the document `notifications`. Ids are deterministic. `start()` must run before the first refresh.
+* `NotificationService.update()` runs after a snapshot was stored. It compares the documents `inbox` and `contributors` with the ones it saw before, through the pure `diffNotifications`, and keeps the latest 1000 in the document `notifications`. Ids are deterministic. `start()` must run before the first refresh. Only repositories that pass `mayNotify` are listed.
+* Desktop popups follow `DesktopTrigger`: a kind, or `needs_reply` for any entry with `needsReply`. `collectCatchUp()` holds popups back at the start; `finishCatchUp()` shows one summary for all of them.
 * The dock badge counts inbox items with `approve_ci`, `review` or `merge` that are not snoozed.
 * `src/menu.ts` has no reload role: CmdOrCtrl+R sends the command `refresh`. `CABIN_DEVTOOLS=1` opens the developer tools at start. Window bounds are kept in `window-state.json` in Electron's `userData`.
+
+### Activity
+`ActivityService` (`ctx.activity`) -> `fetchActivity()` (`packages/github/src/activity.ts`) -> `notifications.addActivity()` -> document `activity-cursor` -> Emit `activity:updated`. Same 10m loop after the contributors, 5m throttle.
+* One query finds the newest change per owned repository; only repositories with news since their cursor are read. Bots, the user's own activity and edits of old comments are left out.
+* A cursor moves only after the notifications were stored, and only when the whole repository could be read. First read: 24 hours back. Later: at most 14 days. Limits that cut something off give a warning.
+* `needsReply`: `asksMaintainer()` and no later comment or review by the user. An answer on GitHub clears it with the next read.
+* A comment that already is a `claim_requested` entry is dropped by `mergeNotifications`.
+* `awaySince` is the last time a Cabin window had the focus before this start (document `last-used`). The dashboard lists unread entries by `foundAt`, not `createdAt`.
+* Excerpts are contributor text: plain text only.
 
 ### Review Page Data
 `loadReview(github, owner, repo, prNumber)` in `packages/review-engine` reads everything from GitHub, without a clone. After `GitHubWorker` (PR details) the parts run in parallel. A part that fails gives `unknown` and a failed `workerLogs` entry; only missing PR details reject.
@@ -210,6 +220,7 @@ The quality comes from these steps, not from a tool. They are the same for every
 * `getSnoozes()` / `snoozeItem(ref, until)` / `unsnoozeItem(ref)` -> `snooze:list` / `snooze:add` / `snooze:remove` -> `Promise<Snooze[]>`
 * `getNotes()` / `saveNote({ key, body })` -> `notes:list` / `notes:save` -> `Promise<Note[]>` (an empty body deletes the note)
 * `getNotifications()` / `markNotificationsRead(ids | 'all')` -> `notifications:list` / `notifications:read` -> `Promise<AppNotification[]>`
+* `getActivity()` / `refreshActivity()` -> `activity:get` / `activity:refresh` -> `Promise<ActivityStatus>` (never rejects, see `error`). `onActivityUpdated(callback)` -> Listens to `activity:updated`.
 * `onWorkspaceUpdated(callback)` / `onNotificationsUpdated(callback)` -> Listen to `workspace:updated` / `notifications:updated`.
 * `onCommand(callback)` -> Listens to `app:command`: `palette`, `refresh`, `settings`, `go:1`..`go:7` (Dashboard, Inbox, Issues, Review Queue, Repositories, Contributors, Automation).
 * `onNavigate(callback)` -> Listens to `app:navigate` with an `ItemRef`. Both keep the last event that arrives before the UI subscribes.

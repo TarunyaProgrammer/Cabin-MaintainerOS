@@ -1,13 +1,21 @@
 import React from 'react';
-import type { NotificationKind } from '@cabin/shared';
+import type { DesktopTrigger } from '@cabin/shared';
 import { useWorkspaceStore } from '../workspace-store';
 
-const KINDS: Record<NotificationKind, { name: string; detail: string }> = {
+const KINDS: Record<DesktopTrigger, { name: string; detail: string }> = {
+  needs_reply: { name: 'Comment that needs your reply', detail: 'Someone asks you something in a comment or a review.' },
   new_pull_request: { name: 'New pull request', detail: 'Someone opens a pull request on one of your repositories.' },
   ci_needs_approval: { name: 'CI needs approval', detail: 'Workflow runs of a contributor wait for you.' },
   ready_to_merge: { name: 'Ready to merge', detail: 'Approved, checks passed and no conflicts.' },
   claim_requested: { name: 'Issue requested', detail: 'Someone asks to work on an issue nobody is assigned to.' },
   contributor_updated: { name: 'Contributor pushed changes', detail: 'New commits on a pull request you were waiting for.' },
+  new_comment: { name: 'Any comment', detail: 'Someone writes on an issue or a pull request.' },
+  review_submitted: { name: 'Review', detail: 'Someone else reviews a pull request.' },
+  review_comment: { name: 'Review comment', detail: 'Someone comments on a line of code.' },
+  new_issue: { name: 'New issue', detail: 'Someone opens an issue.' },
+  issue_closed: { name: 'Issue closed', detail: 'Someone else closes an issue.' },
+  pull_request_merged: { name: 'Pull request merged', detail: 'Someone else merges a pull request.' },
+  pull_request_closed: { name: 'Pull request closed', detail: 'Someone else closes a pull request without merging it.' },
 };
 
 const DEFAULT_QUIET = { from: 22, to: 8 };
@@ -18,7 +26,7 @@ export const NotificationSettings: React.FC = () => {
   const { desktopNotifications, quietHours } = useWorkspaceStore((state) => state.prefs);
   const updatePrefs = useWorkspaceStore((state) => state.updatePrefs);
 
-  const toggle = (kind: NotificationKind) =>
+  const toggle = (kind: DesktopTrigger) =>
     void updatePrefs(({ desktopNotifications: kinds }) => ({
       desktopNotifications: kinds.includes(kind) ? kinds.filter((other) => other !== kind) : [...kinds, kind],
     }));
@@ -53,7 +61,7 @@ export const NotificationSettings: React.FC = () => {
         <p className="mt-0.5 text-zinc-600">Everything is always listed under the bell. Changes are saved right away.</p>
       </div>
       <ul className="space-y-3">
-        {(Object.keys(KINDS) as NotificationKind[]).map((kind) => (
+        {(Object.keys(KINDS) as DesktopTrigger[]).map((kind) => (
           <li key={kind}>
             <label className="flex cursor-pointer items-start gap-3">
               <input

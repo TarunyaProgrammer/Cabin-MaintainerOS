@@ -252,6 +252,7 @@ describe('workspace store', () => {
         getSnoozes: async () => [],
         getNotes: async () => [],
         getNotifications: async () => [],
+        getActivity: async () => null,
       },
     });
     useCabinStore.setState({ error: null, errorSource: null });

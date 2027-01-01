@@ -75,6 +75,7 @@ export const refreshEverything = (): void => {
   void useInboxStore.getState().refresh(true);
   void useIssuesStore.getState().refresh(true);
   void useWorkspaceStore.getState().refresh(true);
+  void useWorkspaceStore.getState().refreshActivity();
 };
 
 /** Loads people, their claims and the limits, and keeps them up to date while a page shows them. */
@@ -98,6 +99,17 @@ export const useOpenItem = () => {
     } else {
       openOnGitHub(`${ref.owner}/${ref.repo}`, `/issues/${ref.number}`);
     }
+  };
+};
+
+/** Opens what a notification is about, and marks it as read. */
+export const useOpenNotification = () => {
+  const navigate = useNavigate();
+  const openItem = useOpenItem();
+  return ({ id, read, kind, ref }: AppNotification) => {
+    if (!read) void useWorkspaceStore.getState().markRead([id]);
+    if (kind === 'claim_requested') navigate(issuePath(ref));
+    else openItem(ref);
   };
 };
 

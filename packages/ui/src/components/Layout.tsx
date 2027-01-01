@@ -30,6 +30,7 @@ const useLiveData = () => {
       api.onInboxUpdated(useInboxStore.getState().applySnapshot),
       api.onIssuesUpdated(useIssuesStore.getState().applySnapshot),
       api.onWorkspaceUpdated(workspace.applyOverview),
+      api.onActivityUpdated((activity) => useWorkspaceStore.setState({ activity })),
       api.onNotificationsUpdated((notifications) => useWorkspaceStore.setState({ notifications })),
     ];
     void useCabinStore.getState().loadSettings();
