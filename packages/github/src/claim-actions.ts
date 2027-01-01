@@ -1,6 +1,6 @@
 import type { Octokit } from 'octokit';
 import type { ActionResult, AssignClaim, ContributorPolicy, ItemRef } from '@cabin/shared';
-import { redactSecrets } from './common';
+import { isRateLimit, redactSecrets } from './common';
 
 const ASSIGNED_COUNT_QUERY = `
   query CabinAssignedCount($owner: String!, $login: String!, $cursor: String) {
@@ -56,6 +56,8 @@ export interface AssignOptions {
   countAssigned?: (owner: string, login: string) => Promise<number>;
   /** Extra Octokit request options. */
   request?: Record<string, unknown>;
+  /** Runs right before the write. When it throws, nothing is sent. */
+  beforeWrite?: () => Promise<void>;
 }
 
 /** Assigns an issue that was just read. Throws when a request fails. */
@@ -64,7 +66,7 @@ export async function assignTo(
   input: AssignClaim,
   policy: ContributorPolicy,
   issue: IssueState,
-  { countAssigned = (owner, login) => countAssignedIssues(client, owner, login), request }: AssignOptions = {}
+  { countAssigned = (owner, login) => countAssignedIssues(client, owner, login), request, beforeWrite }: AssignOptions = {}
 ): Promise<Outcome> {
   const { owner, repo, number, login, overrideLimit } = input;
   if (issue.pull_request) return { ok: false, message: `#${number} is a pull request, not an issue.` };
@@ -85,6 +87,7 @@ export async function assignTo(
     }
   }
 
+  await beforeWrite?.();
   // GitHub answers with success even when it ignored the login
   const { data: updated } = await client.rest.issues.addAssignees({
     owner,
@@ -100,6 +103,75 @@ export async function assignTo(
     };
   }
   return { ok: true, message: `Assigned @${login}.` };
+}
+
+export interface AutoAssignOutcome {
+  /**
+   * `not_assignable`: GitHub does not accept this person here. `limit`: they have enough issues.
+   * `changed`: the issue is no longer free. `stopped`: `mayWrite` said no.
+   * `not_sent`: GitHub could not be asked, and nothing was changed.
+   * `refused` and `unclear`: the write failed. After `unclear` it may still have arrived.
+   */
+  kind: 'assigned' | 'not_assignable' | 'limit' | 'changed' | 'stopped' | 'not_sent' | 'refused' | 'unclear';
+  message: string;
+}
+
+export interface AutoAssignChecks {
+  /** Issues the person has at least. GitHub's own count can lag behind assignments made a moment ago. */
+  countAtLeast: number;
+  /** Asked right before the write. */
+  mayWrite: () => Promise<boolean>;
+}
+
+/** GitHub accepts an assignee only with access to the repository or a comment on the issue. */
+export async function isAssignable(client: Octokit, { owner, repo, number }: ItemRef, login: string): Promise<boolean> {
+  try {
+    await client.request('GET /repos/{owner}/{repo}/issues/{issue_number}/assignees/{assignee}', {
+      owner,
+      repo,
+      issue_number: number,
+      assignee: login,
+    });
+    return true;
+  } catch (err: any) {
+    if (err?.status === 404) return false;
+    throw err;
+  }
+}
+
+/** Assigns without a person watching, so it tells apart whether anything may have been sent. Sends at most once. */
+export async function assignAutomatically(
+  client: Octokit,
+  input: AssignClaim,
+  policy: ContributorPolicy,
+  { countAtLeast, mayWrite }: AutoAssignChecks
+): Promise<AutoAssignOutcome> {
+  let count = 0;
+  let stopped = false;
+  let sent = false;
+  try {
+    const issue = await readIssue(client, input);
+    if (issue.state === 'open' && !issue.assignees?.length && !(await isAssignable(client, input, input.login))) {
+      return { kind: 'not_assignable', message: `GitHub cannot assign @${input.login} yet.` };
+    }
+    const { ok, message } = await assignTo(client, { ...input, overrideLimit: false }, policy, issue, {
+      countAssigned: async (owner, login) => (count = Math.max(countAtLeast, await countAssignedIssues(client, owner, login))),
+      request: { retries: 0, failFast: true },
+      beforeWrite: async () => {
+        stopped = !(await mayWrite());
+        if (stopped) throw new Error('Automatic assignment was switched off.');
+        sent = true;
+      },
+    });
+    if (sent) return { kind: ok ? 'assigned' : 'not_assignable', message };
+    return { kind: count >= policy.maxActiveClaims ? 'limit' : 'changed', message };
+  } catch (err: any) {
+    const message = redactSecrets(String(err?.message || 'GitHub did not answer.'));
+    if (stopped) return { kind: 'stopped', message };
+    // A rate limit is checked before GitHub does anything
+    if (!sent || isRateLimit(err)) return { kind: 'not_sent', message };
+    return { kind: err?.status >= 400 && err.status < 500 ? 'refused' : 'unclear', message };
+  }
 }
 
 /** Unassigns an issue that was just read. Throws when a request fails. */

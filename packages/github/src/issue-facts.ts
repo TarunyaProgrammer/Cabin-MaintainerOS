@@ -7,7 +7,8 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const MAINTAINER_ROLES = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const EXCERPT_LENGTH = 200;
 const REPO_CONCURRENCY = 4;
-const LISTED_COMMENTS = 30;
+/** Older comments are not read. */
+export const LISTED_COMMENTS = 30;
 
 export interface CommentFact {
   login: string;
@@ -33,6 +34,9 @@ export interface LinkedPullFact {
   isDraft: boolean;
   /** False when the PR only mentions the issue. */
   closesIssue: boolean;
+  /** When it was opened. Only known for pull requests that close the issue. */
+  createdAt?: string;
+  isBot?: boolean;
   at: string;
 }
 
@@ -250,6 +254,8 @@ export function toOpenIssue(owner: string, repo: string, node: any): OpenIssue {
       isDraft: !!pull.isDraft,
       isOpen: pull.state === 'OPEN',
       closesIssue: true,
+      createdAt: pull.createdAt,
+      ...(isBot(pull.author) && { isBot: true }),
       at: pull.updatedAt,
     }));
   const mentioning: LinkedPullFact[] = nodesOf(node.mentions)

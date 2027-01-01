@@ -16,6 +16,8 @@ import { IpcContext } from './ipc/context';
 import { RepoRulesService } from './repo-rules-service';
 import { SecureStorage, SettingsService } from './settings-service';
 import { SyncService } from './sync-service';
+import { AutoAssignService } from './auto-assign/auto-assign-service';
+import { mayAutoAssign } from '@cabin/shared';
 import { AutomationService } from './automation/automation-service';
 import { createWindow, hardenWebContents, isTrustedSender } from './window';
 import { createWorkspaceServices } from './workspace-setup';
@@ -111,7 +113,11 @@ async function createContext(): Promise<IpcContext> {
     },
   });
 
-  const repoRules = new RepoRulesService(db, (rules) => send('repo-rules:updated', rules));
+  const repoRules = new RepoRulesService(db, (rules) => {
+    send('repo-rules:updated', rules);
+    autoAssign.rulesChanged(rules);
+    void automation.evaluateInBackground();
+  });
 
   const openIssues = new OpenIssuesReader();
   const assignLock = new KeyedLock();
@@ -125,6 +131,7 @@ async function createContext(): Promise<IpcContext> {
     getInbox: () => inbox.refresh(),
     onUpdated: (snapshot) => {
       send('contributors:updated', snapshot);
+      void autoAssign.run();
       void automation.evaluateInBackground();
       void workspaceServices.notifications.update();
     },
@@ -136,8 +143,20 @@ async function createContext(): Promise<IpcContext> {
     assignLock,
     getClient: async () => (await findGitHub())?.client ?? null,
     getPolicy: () => contributors.getPolicy(),
-    onUpdated: (snapshot) => send('issues:updated', snapshot),
+    onUpdated: (snapshot) => {
+      send('issues:updated', snapshot);
+      void autoAssign.run();
+    },
     onChanged: () => contributors.refreshAfterChange(),
+  });
+
+  const autoAssign = new AutoAssignService({
+    db,
+    openIssues,
+    contributors,
+    getClient: async () => (await findGitHub())?.client ?? null,
+    getRules: () => repoRules.get(),
+    onUpdated: (entries) => send('auto-assign:updated', entries),
   });
 
   const getGitHub = async () => {
@@ -151,6 +170,10 @@ async function createContext(): Promise<IpcContext> {
     getClient: async () => (await getGitHub()).client,
     getInbox: () => inbox.get(),
     getContributors: () => contributors.getSnapshot(),
+    isAutoAssigned: async () => {
+      const rules = await repoRules.get();
+      return (ref) => mayAutoAssign(rules, ref);
+    },
     onUpdated: () => send('automation:updated', null),
   });
 
@@ -185,6 +208,7 @@ async function createContext(): Promise<IpcContext> {
     automation,
     reviews,
     repoRules,
+    autoAssign,
     writingStyle,
     ...workspaceServices,
     reposDir,

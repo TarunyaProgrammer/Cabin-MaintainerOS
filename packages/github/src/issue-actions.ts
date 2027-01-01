@@ -10,7 +10,7 @@ import {
   RepoRef,
 } from '@cabin/shared';
 import { assignTo, countAssignedIssues, Outcome, unassignFrom } from './claim-actions';
-import { errorMessage, sameLogin } from './common';
+import { errorMessage, isRateLimit, sameLogin } from './common';
 import { repoKey, time } from './issue-facts';
 import { fetchLabels } from './issues';
 
@@ -28,17 +28,6 @@ const unchanged = (why: string): Outcome => done(`${NOTHING_TO_CHANGE} ${why}`);
 const quote = (names: string[]) => names.map((name) => `"${name}"`).join(', ');
 const labelWord = (names: string[]) => (names.length === 1 ? 'label' : 'labels');
 const hasName = (names: string[], name: string) => names.some((other) => sameLogin(other, name));
-
-export function isRateLimit(err: any): boolean {
-  const remaining = err?.response?.headers?.['x-ratelimit-remaining'];
-  const types = [...(err?.errors ?? []), ...(err?.data?.errors ?? [])].map((error: any) => error?.type);
-  return (
-    err?.status === 429 ||
-    types.includes('RATE_LIMITED') ||
-    (err?.status === 403 && (String(remaining) === '0' || !!err.response?.headers?.['retry-after'])) ||
-    /rate limit/i.test(String(err?.message ?? ''))
-  );
-}
 
 /** Failed before anything was sent. */
 class NotSentError extends Error {}

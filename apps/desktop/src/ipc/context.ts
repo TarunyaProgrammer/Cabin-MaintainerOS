@@ -8,6 +8,7 @@ import { IssueService } from '../issue-service';
 import { RepoRulesService } from '../repo-rules-service';
 import { SettingsService } from '../settings-service';
 import { SyncService } from '../sync-service';
+import { AutoAssignService } from '../auto-assign/auto-assign-service';
 import { AutomationService } from '../automation/automation-service';
 import { WorkspaceServices } from '../workspace-setup';
 import { ReviewQueueService } from '../review-queue/review-queue-service';
@@ -24,6 +25,7 @@ export interface IpcContext extends WorkspaceServices {
   reviews: ReviewQueueService;
   writingStyle: WritingStyleService;
   repoRules: RepoRulesService;
+  autoAssign: AutoAssignService;
   reposDir: string;
   /** Returns one shared client per token. Throws when no token is saved. */
   getGitHub(): Promise<GitHubService>;

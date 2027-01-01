@@ -5,6 +5,7 @@ import type {
   AutomationRule,
   ContributorSnapshot,
   InboxSnapshot,
+  ItemRef,
   SavedReply,
 } from '@cabin/shared';
 import { KeyedLock } from '../keyed-lock';
@@ -27,6 +28,8 @@ export interface AutomationDependencies {
   getClient(): Promise<GitHubClient>;
   getInbox(): Promise<InboxSnapshot | null>;
   getContributors(): Promise<ContributorSnapshot | null>;
+  /** Cabin assigns people there on its own, so a rule must not suggest the same. */
+  isAutoAssigned?(): Promise<(ref: ItemRef) => boolean>;
   onUpdated(): void;
   now?(): Date;
 }
@@ -96,7 +99,9 @@ export class AutomationService {
         this.readStore(),
       ]);
       const known = [...store.proposals, ...store.decidedIds.map((id) => ({ id }))];
-      const found = evaluateRules(rules, replies, inbox, contributors, known, this.now());
+      const isAutoAssigned = (await this.deps.isAutoAssigned?.()) ?? (() => false);
+      const isHandled = ({ effect, target }: StoredProposal) => effect.type === 'assign' && isAutoAssigned(target);
+      const found = evaluateRules(rules, replies, inbox, contributors, known, this.now()).filter((p) => !isHandled(p));
       const foundById = new Map(found.map((proposal) => [proposal.id, proposal]));
 
       const isUnknown = ({ basis, target }: StoredProposal) => {
@@ -108,7 +113,7 @@ export class AutomationService {
         if (proposal.status !== 'pending' || proposal.sending) return [proposal];
         const current = foundById.get(proposal.id);
         if (current) return [current];
-        return isUnknown(proposal) ? [proposal] : [];
+        return isUnknown(proposal) && !isHandled(proposal) ? [proposal] : [];
       });
 
       const knownIds = new Set(store.proposals.map((proposal) => proposal.id));

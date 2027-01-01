@@ -3,7 +3,7 @@ import { PullRequest, CheckStatus } from '@cabin/shared';
 import { ACTOR_FIELDS, actorLogin, graphqlKeepingPartialData, mapCiStatus, nodesOf, redactSecrets, sameLogin } from './common';
 import { InlineReview, ReviewEvent, submitReview } from './submit-review';
 
-export { redactSecrets } from './common';
+export { isRateLimit, redactSecrets, sameLogin } from './common';
 export * from './inbox';
 export * from './inbox-actions';
 export * from './workspace';

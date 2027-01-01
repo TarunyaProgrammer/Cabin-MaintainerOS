@@ -1,5 +1,14 @@
 import { CabinDatabase } from '@cabin/database';
-import { assignClaim, EMPTY_CONTRIBUTOR_SNAPSHOT, fetchContributorData, GitHubService, unassignClaim } from '@cabin/github';
+import {
+  assignAutomatically,
+  assignClaim,
+  AutoAssignChecks,
+  AutoAssignOutcome,
+  EMPTY_CONTRIBUTOR_SNAPSHOT,
+  fetchContributorData,
+  GitHubService,
+  unassignClaim,
+} from '@cabin/github';
 import {
   ActionResult,
   AssignClaim,
@@ -84,6 +93,21 @@ export class ContributorService {
     return this.act(input.login, async (client) => assignClaim(client, input, await this.getPolicy()));
   }
 
+  /** For the automatic assignment, which makes several in a row. Call `refreshAfterAssigning` once after them. */
+  async assignAutomatically(input: AssignClaim, checks: AutoAssignChecks): Promise<AutoAssignOutcome> {
+    return this.actions.run(input.login.toLowerCase(), async () => {
+      const github = await this.deps.getGitHub();
+      if (!github) return { kind: 'not_sent', message: 'No GitHub token is saved.' };
+      return assignAutomatically(github.client, input, await this.getPolicy(), checks);
+    });
+  }
+
+  refreshAfterAssigning(): void {
+    this.deps.openIssues?.invalidate();
+    this.refreshAfterChange();
+    this.deps.onChanged?.();
+  }
+
   async unassign(ref: ItemRef, login: string): Promise<ActionResult> {
     return this.act(login, (client) => unassignClaim(client, ref, login));
   }
@@ -93,11 +117,7 @@ export class ContributorService {
       const github = await this.deps.getGitHub();
       if (!github) throw new Error('No GitHub token is saved. Add one in Settings.');
       const result = await action(github.client);
-      if (result.ok) {
-        this.deps.openIssues?.invalidate();
-        this.refreshAfterChange();
-        this.deps.onChanged?.();
-      }
+      if (result.ok) this.refreshAfterAssigning();
       return result;
     });
   }
