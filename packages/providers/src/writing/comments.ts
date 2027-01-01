@@ -43,7 +43,8 @@ const textsJsonSchema = (ids: string[]) =>
 
 const RULES = `How to write:
 - Say what happens and what to change, with the real names from the findings. Put code and file names in backticks.
-- Plain, friendly and direct, in short sentences. Stop when it is said.
+- Plain, friendly and direct, in short sentences with one idea each. Stop when it is said.
+- Name at most three things in backticks per text. Say the rest in words.
 - Say what is good only when it is specific, in half a sentence.
 - Use only facts from the findings. Invent no files, names, tests or reasons. Never claim that you ran or tested something.
 - When a finding is not sure, ask instead of claiming.
@@ -52,8 +53,8 @@ Never: explain the change back to its author, repeat the title of the pull reque
 const BODY_RULES = `Each body is a complete comment of 2 to 4 short sentences, under 60 words, that stands on its own. Name what matters most. The other findings get their own comments on their lines, so do not list them all.`;
 
 const PURPOSES: Record<Decision, string> = {
-  approve: 'body of an approval. It can be merged. Mention at most one leftover point, or none.',
-  request_changes: 'body when changes are requested. Say exactly what has to change before it can be merged.',
+  approve: 'body of an approval. The maintainer decided to merge, so say that it can be merged. Mention at most one leftover point, or none.',
+  request_changes: 'body when changes are requested. Name every finding with mustFix and every missing point, and say what has to change.',
   comment: 'body of a comment without a verdict. The same main points, or that there is nothing to change.',
 };
 
@@ -195,7 +196,12 @@ export async function writeReviewComments(
   const decisions = (['approve', 'request_changes', 'comment'] as const).filter((id) => id !== 'request_changes' || canRequest);
 
   const slots: Slot[] = [
-    ...decisions.map((id) => ({ id, purpose: PURPOSES[id], limits: bodyLimits, template: bodyTemplate(id, review) })),
+    ...decisions.map((id) => ({
+      id,
+      purpose: PURPOSES[id],
+      limits: { ...bodyLimits, approves: id === 'approve', mustName: id === 'request_changes' ? result.missing : [] },
+      template: bodyTemplate(id, review),
+    })),
     ...findings.map((finding, index) => ({
       id: `finding-${index}`,
       purpose: `comment on the line of finding ${index}, 1 or 2 sentences, without the author's name: what happens, and what to do.`,

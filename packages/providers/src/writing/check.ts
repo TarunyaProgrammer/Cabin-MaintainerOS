@@ -4,6 +4,9 @@ import { defuseMentions, isFenced, mapProse, proseOf, splitCode } from './prose'
 export const MAX_BODY_WORDS = 80;
 export const MAX_FINDING_WORDS = 45;
 const MAX_LIST_ITEMS = 5;
+/** One name in code per so many words; more is hard to read. */
+const WORDS_PER_NAME = 7;
+const FREE_NAMES = 3;
 const MIN_TITLE_WORDS = 4;
 
 export interface WritingLimits {
@@ -15,6 +18,10 @@ export interface WritingLimits {
   allowEmoji?: boolean;
   /** Findings and code. Files and names in backticks must occur in it. */
   known?: string;
+  /** Points the text must not leave out. */
+  mustName?: string[];
+  /** True for the text of an approval, which has to say that it is one. */
+  approves?: boolean;
   /** What the user wrote. Promises and links are allowed only when it has them. */
   note?: string;
 }
@@ -34,7 +41,10 @@ export interface WritingProblem {
     | 'unknown_reference'
     | 'link'
     | 'promise'
-    | 'mention';
+    | 'mention'
+    | 'names'
+    | 'incomplete'
+    | 'approval';
   /** What to change, as an instruction for the rewrite. */
   message: string;
   /** Such a text must not be shown when a rewrite did not help. */
@@ -84,12 +94,24 @@ function findUnknownReferences(text: string, known: string): string[] {
   return [...new Set([...spans.filter((span) => !isKnown(span)), ...paths.filter((path) => !source.includes(path))])];
 }
 
+const stemsOf = (text: string) => new Set((text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((word) => word.slice(0, 5)));
+
+/** A point counts as named when half of its words occur. A test is asked for so often that the word itself must. */
+function isNamed(point: string, text: string): boolean {
+  const wanted = [...stemsOf(point)];
+  const present = stemsOf(text);
+  if (/\btests?\b/i.test(point) && !/\btest/i.test(text)) return false;
+  return wanted.filter((stem) => present.has(stem)).length >= wanted.length / 2;
+}
+
+const APPROVAL = /\b(?:merg\w+|lgtm|looks? (?:good|fine|right)|approv\w+|good to go|go(?:es)? in|nothing to change|ship it)\b/i;
+
 /** What keeps a text from reading like a person wrote it, or from being true. Empty when it is fine. */
 export function checkWriting(text: string, limits: WritingLimits): WritingProblem[] {
   const problems: WritingProblem[] = [];
   const add = (rule: WritingProblem['rule'], message: string, serious = false) => problems.push({ rule, message, serious });
   const prose = proseOf(text);
-  const { maxWords, mention, title, allowEmoji, known, note } = limits;
+  const { maxWords, mention, title, allowEmoji, known, note, mustName = [], approves } = limits;
 
   const words = countWords(text);
   if (words === 0) add('empty', 'The text is empty.', true);
@@ -115,6 +137,12 @@ export function checkWriting(text: string, limits: WritingLimits): WritingProble
   if (note !== undefined && PROMISE.test(prose) && !PROMISE.test(note)) {
     add('promise', 'Do not promise anything that the note does not say.', true);
   }
+  const names = splitCode(text).filter((part) => part.isCode && !isFenced(part.text)).length;
+  if (names > FREE_NAMES && names > words / WORDS_PER_NAME) {
+    add('names', `It has ${names} names in backticks, which is hard to read. Keep the ones that matter and say the rest in words.`);
+  }
+  for (const point of mustName) if (!isNamed(point, text)) add('incomplete', `It leaves this out: ${point}`);
+  if (approves && !APPROVAL.test(prose)) add('approval', 'Say that this can be merged.');
   if (mention && !text.startsWith(`@${mention}`)) add('mention', `Start with @${mention}.`);
   return problems;
 }

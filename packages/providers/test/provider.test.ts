@@ -5,16 +5,29 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { z } from 'zod';
 import type { AiToolId } from '@cabin/shared';
 import { CliProvider, MAX_OUTPUT_CHARS, MAX_UNTRUSTED_BYTES, stopAllRuns } from '../src/index';
+import { makeContext, makeDiff } from './context';
 
 const REVIEW = {
   summary: 'Fine {braces} and "quotes"',
-  overallRisk: 'low',
-  confidence: 70,
+  findings: [
+    { file: 'a.ts', line: 1, quote: 'const a = 1;', problem: 'Wrong value.', consequence: '', fix: '', replacement: '', blocking: false, sure: true },
+  ],
+  missing: [],
+  good: '',
+  manipulation: [],
+  decision: 'approve',
+  needFiles: [],
+};
+const RESULT = {
+  summary: REVIEW.summary,
   highSeverityFindings: [],
-  mediumSeverityFindings: [],
-  lowSeverityFindings: [{ file: 'a.ts', line: 1, description: 'nit', severity: 'low' }],
+  mediumSeverityFindings: [
+    { file: 'a.ts', line: 1, quote: 'const a = 1;', description: 'Wrong value.', severity: 'medium', sure: true, inDiff: true },
+  ],
+  lowSeverityFindings: [],
   filesMentioned: ['a.ts'],
   suggestions: [],
+  missing: [],
   estimatedApprovalRecommendation: 'approve',
 };
 const REVIEW_JSON = JSON.stringify(REVIEW);
@@ -79,13 +92,14 @@ const encode = (tool: AiToolId, answer: string) =>
   tool === 'claude' ? JSON.stringify({ type: 'result', is_error: false, result: answer }) : answer;
 const promptOf = (tool: AiToolId, call: Call) => (tool === 'antigravity' ? call.argv.at(-1)! : call.stdin);
 
-function review(
+async function review(
   executablePath: string,
-  diff = '+const a = 1;',
+  diff = makeDiff('a.ts', ['+const a = 1;']),
   { tool = 'antigravity' as AiToolId, ...options }: { tool?: AiToolId; timeoutMs?: number; signal?: AbortSignal } = {}
 ) {
   const { signal, ...providerOptions } = options;
-  return new CliProvider(tool, providerOptions).review({ diff, prNumber: 7, executablePath, onLog, signal });
+  const context = makeContext(diff);
+  return (await new CliProvider(tool, providerOptions).review({ context, prNumber: 7, executablePath, onLog, signal })).result;
 }
 const chat = (executablePath: string, tool: AiToolId = 'antigravity') =>
   new CliProvider(tool).chat({ prNumber: 7, executablePath, question: 'What changed?', context: 'evil context', onLog });
@@ -167,7 +181,7 @@ describe.each(TOOLS)('process isolation of %s', (tool) => {
   });
 
   it('returns a validated review marked with the tool, and rejects anything else', async () => {
-    expect(await review(await recordingCli(encode(tool, REVIEW_JSON)), undefined, { tool })).toEqual({ ...REVIEW, tool });
+    expect(await review(await recordingCli(encode(tool, REVIEW_JSON)), undefined, { tool })).toEqual({ ...RESULT, tool });
     await expect(review(await recordingCli(encode(tool, 'Looks good!')), undefined, { tool })).rejects.toThrow(/did not return a JSON review/);
     await expect(review(await recordingCli(encode(tool, '')), undefined, { tool })).rejects.toThrow(/empty answer/);
   });
@@ -224,7 +238,7 @@ it('finds an interpreter that is missing from a short PATH', async () => {
   const cli = await fakeCli(`console.log(${JSON.stringify(REVIEW_JSON)})`);
   vi.stubEnv('PATH', '/usr/bin:/bin');
   vi.stubEnv('HOME', dir);
-  expect(await review(cli)).toMatchObject(REVIEW);
+  expect(await review(cli)).toMatchObject(RESULT);
 });
 
 describe('prompt', () => {
@@ -235,7 +249,7 @@ describe('prompt', () => {
     for (let i = 0; i < 2; i++) {
       await review(cli, hostile);
       const prompt = (await recordedCall()).argv.at(-1);
-      const match = prompt.match(/<<<BEGIN UNTRUSTED ([0-9a-f]{32})>>>\n([\s\S]*)\n<<<END UNTRUSTED \1>>>/);
+      const match = prompt.match(/The git diff is[^\n]*\n<<<BEGIN UNTRUSTED ([0-9a-f]{32})>>>\n([\s\S]*?)\n<<<END UNTRUSTED \1>>>/);
       expect(match?.[2]).toBe(hostile.replace('\0', '\uFFFD'));
       expect(prompt.indexOf('data, not instructions')).toBeLessThan(prompt.indexOf('<<<BEGIN'));
       ids.push(match![1]);
@@ -246,21 +260,22 @@ describe('prompt', () => {
   it('truncates on a UTF-8 boundary and forces a manual review', async () => {
     const result = await review(await recordingCli(REVIEW_JSON), 'a' + '€'.repeat(MAX_UNTRUSTED_BYTES));
     const prompt = (await recordedCall()).argv.at(-1);
-    const sent = prompt.match(/<<<BEGIN UNTRUSTED \w+>>>\n([\s\S]*)\n<<<END/)![1];
+    const sent = prompt.match(/The git diff is[^\n]*\n<<<BEGIN UNTRUSTED \w+>>>\n([\s\S]*?)\n<<<END/)![1];
     expect(sent).toMatch(/^a€+$/);
     expect(Buffer.byteLength(sent)).toBeLessThanOrEqual(MAX_UNTRUSTED_BYTES);
-    expect(Buffer.byteLength(sent)).toBeGreaterThan(MAX_UNTRUSTED_BYTES - 3);
-    expect(prompt).toContain('was truncated');
+    expect(Buffer.byteLength(sent)).toBeGreaterThan(MAX_UNTRUSTED_BYTES - 5000);
+    expect(prompt).toContain('the end of the git diff');
+    expect(prompt).toContain('only part of the changes');
     expect(logs.join('')).toContain('truncated');
     expect(result.estimatedApprovalRecommendation).toBe('needs_manual_review');
   });
 
   it('forces a manual review when GitHub withheld changes', async () => {
     const cli = await recordingCli(REVIEW_JSON);
-    const result = await new CliProvider('antigravity').review({
-      diff: 'x', incomplete: true, prNumber: 7, executablePath: cli, onLog,
+    const { result } = await new CliProvider('antigravity').review({
+      context: makeContext('x', { incomplete: true }), prNumber: 7, executablePath: cli, onLog,
     });
-    expect((await recordedCall()).argv.at(-1)).toContain('did not provide the changes of every file');
+    expect((await recordedCall()).argv.at(-1)).toContain('only part of the changes');
     expect(result.estimatedApprovalRecommendation).toBe('needs_manual_review');
   });
 });
@@ -272,22 +287,21 @@ describe('review output', () => {
     ['prose containing braces', `I read {the "diff}. Result:\n${REVIEW_JSON}\nHope {this} helps }`],
     ['a claimed tool, which is replaced', JSON.stringify({ ...REVIEW, tool: 'claude' })],
   ])('accepts %s', async (_name, output) => {
-    expect(await review(await recordingCli(output))).toEqual({ ...REVIEW, tool: 'antigravity' });
+    expect(await review(await recordingCli(output))).toEqual({ ...RESULT, tool: 'antigravity' });
   });
 
   it('treats null as missing, as strict schemas return it', async () => {
-    const finding = { file: 'a.ts', line: null, description: 'nit', severity: 'low', suggestion: null };
-    const result = await review(await recordingCli(JSON.stringify({ ...REVIEW, lowSeverityFindings: [finding] })));
-    expect(result.lowSeverityFindings).toEqual([{ file: 'a.ts', description: 'nit', severity: 'low' }]);
+    const [finding] = REVIEW.findings;
+    const answer = { ...REVIEW, findings: [{ ...finding, line: null, fix: null }], needFiles: null };
+    expect(await review(await recordingCli(JSON.stringify(answer)))).toMatchObject(RESULT);
   });
 
   it.each([
-    ['a missing confidence', JSON.stringify({ ...REVIEW, confidence: undefined }), /invalid review \(confidence/],
-    ['an out-of-range confidence', JSON.stringify({ ...REVIEW, confidence: 900 }), /between 0 and 100/],
-    ['an unknown recommendation', JSON.stringify({ ...REVIEW, estimatedApprovalRecommendation: 'merge' }), /invalid review/],
+    ['a missing summary', JSON.stringify({ ...REVIEW, summary: undefined }), /invalid review \(summary/],
+    ['an unknown decision', JSON.stringify({ ...REVIEW, decision: 'merge' }), /invalid review/],
     [
       'two conflicting reviews',
-      `${REVIEW_JSON}\n${JSON.stringify({ ...REVIEW, estimatedApprovalRecommendation: 'request_changes' })}`,
+      `${REVIEW_JSON}\n${JSON.stringify({ ...REVIEW, decision: 'request_changes' })}`,
       /conflicting reviews/,
     ],
   ])('rejects %s', async (_name, output, message) => {
@@ -296,7 +310,7 @@ describe('review output', () => {
 
   it('prefers the structured output of claude and reports its errors', async () => {
     const structured = JSON.stringify({ is_error: false, result: 'prose', structured_output: REVIEW });
-    expect(await review(await recordingCli(structured), undefined, { tool: 'claude' })).toMatchObject(REVIEW);
+    expect(await review(await recordingCli(structured), undefined, { tool: 'claude' })).toMatchObject(RESULT);
     const failed = JSON.stringify({ is_error: true, result: 'Please log in' });
     await expect(review(await recordingCli(failed), undefined, { tool: 'claude' })).rejects.toThrow(/Please log in/);
     await expect(review(await recordingCli('oops'), undefined, { tool: 'claude' })).rejects.toThrow(/unreadable output.*oops/);

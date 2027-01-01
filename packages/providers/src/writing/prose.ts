@@ -4,7 +4,8 @@ export interface Segment {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const LOGIN = /(?<![\w`@])@([A-Za-z0-9][\w-]*)((?:\/[\w.-]+)?)/g;
+const ENCODED_AT = /&(?:#0*64|#x0*40|commat);?/gi;
+const LOGIN = /(?<![\w@])@([A-Za-z0-9][\w-]*)((?:\/[\w.-]+)?)/g;
 
 function splitInline(text: string): Segment[] {
   const segments: Segment[] = [];
@@ -86,7 +87,7 @@ export const isFenced = (code: string) => FENCE.test(code);
 /** Exact logins that may be notified. Every other @name loses its effect, so foreign text cannot ping people. */
 export function defuseMentions(markdown: string, allowed: string[], code = ''): string {
   return mapProse(markdown, (prose) =>
-    prose.replace(LOGIN, (match, name: string, path: string) => {
+    prose.replace(ENCODED_AT, '').replace(LOGIN, (match, name: string, path: string) => {
       const login = path ? undefined : allowed.find((candidate) => candidate.toLowerCase() === name.toLowerCase());
       if (login) return `@${login}`;
       return path || code.includes(`@${name}`) ? `\`${match}\`` : name;

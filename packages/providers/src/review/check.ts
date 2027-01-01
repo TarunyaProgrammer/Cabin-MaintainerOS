@@ -159,10 +159,16 @@ function findManipulation(quotes: string[], context: ReviewContext): CheckedFind
   );
 }
 
+const GUESS = /\b(?:appears?|seems?|probably|likely|might|unclear|whether|depends on|not (?:included|shown|visible))\b/i;
+
+/** Leaves out guesses, because the checks of the findings do not reach the summary. */
 function shortenSummary(summary: string): string {
   const text = repairWording(summary);
-  if (text.split(/\s+/).length <= MAX_SUMMARY_WORDS) return text;
-  return (text.match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? [text]).slice(0, 2).join('').trim();
+  const sentences = text.match(/\S.*?[.!?]+(?=\s|$)/gs) ?? [text];
+  const certain = sentences.filter((sentence) => !GUESS.test(sentence));
+  const kept = certain.length > 0 ? certain : sentences;
+  const full = kept.join(' ');
+  return full.split(/\s+/).length <= MAX_SUMMARY_WORDS ? full : kept.slice(0, 2).join(' ');
 }
 
 /** The findings as they appear in a result. */
@@ -185,7 +191,11 @@ export function checkReview(answer: ReviewAnswer, context: ReviewContext, isPart
     ...kept.filter((finding) => !manipulation.some((other) => other.file === finding.file && other.line === finding.line)),
   ];
   // Without a linked issue nothing was asked for, so nothing can be missing
-  const missing = context.issues.length > 0 && !isPartial ? answer.missing.map((point) => repairWording(point)).filter(Boolean) : [];
+  const canMiss = context.issues.length > 0 && !isPartial;
+  const missing = canMiss ? answer.missing.filter(({ sure }) => sure).map(({ point }) => repairWording(point)).filter(Boolean) : [];
+  if (canMiss) {
+    dropped.push(...answer.missing.filter(({ sure }) => !sure).map(({ point }) => `"${point}" could not be confirmed`));
+  }
 
   const mustChange = missing.length > 0 || findings.some((finding) => finding.blocking);
   let recommendation: ReviewResult['estimatedApprovalRecommendation'] = answer.decision;
