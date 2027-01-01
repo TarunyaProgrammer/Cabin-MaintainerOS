@@ -10,6 +10,7 @@ import type {
   AiLogEvent,
   AiToolId,
   AiToolStatus,
+  ActivityStatus,
   AppNotification,
   InboxSnapshot,
   InlineComment,
@@ -242,6 +243,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getRepoRules: (): Promise<RepoRules> => ipcRenderer.invoke('repo-rules:get'),
   saveRepoRules: (update: RepoRulesUpdate): Promise<RepoRules> => ipcRenderer.invoke('repo-rules:save', update),
   onRepoRulesUpdated: (callback: (rules: RepoRules) => void) => subscribe('repo-rules:updated', callback),
+  // What happened in the repositories since Cabin was last used
+  getActivity: (): Promise<ActivityStatus> => ipcRenderer.invoke('activity:get'),
+  refreshActivity: (): Promise<ActivityStatus> => ipcRenderer.invoke('activity:refresh'),
+  onActivityUpdated: (callback: (status: ActivityStatus) => void) => subscribe('activity:updated', callback),
 
   // Workspace overview and local preferences
   getWorkspace: (): Promise<WorkspaceOverview> => ipcRenderer.invoke('workspace:get'),

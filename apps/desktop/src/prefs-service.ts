@@ -15,6 +15,8 @@ import { KeyedLock } from './keyed-lock';
 const PREFS_KEY = 'workspace-prefs';
 const SNOOZES_KEY = 'snoozes';
 const NOTES_KEY = 'notes';
+/** Version 2 added the trigger `needs_reply`. */
+const PREFS_VERSION = 2;
 
 const fields = WorkspacePrefsSchema.shape;
 
@@ -43,7 +45,13 @@ export function parsePrefs(stored: unknown): WorkspacePrefs {
     const parsed = schema.safeParse(source[name]);
     return [name, parsed.success ? parsed.data : schema.parse(undefined)];
   });
-  return Object.fromEntries(entries) as WorkspacePrefs;
+  const prefs = Object.fromEntries(entries) as WorkspacePrefs;
+  // Who saved preferences before it existed never turned it off, unless they wanted no popups at all
+  const { desktopNotifications: triggers } = prefs;
+  if (source.version !== PREFS_VERSION && triggers.length > 0 && !triggers.includes('needs_reply')) {
+    prefs.desktopNotifications = [...triggers, 'needs_reply'];
+  }
+  return prefs;
 }
 
 function parseEntries<T>(stored: unknown, schema: z.ZodType<T>): T[] {
@@ -70,7 +78,7 @@ export class PrefsService {
     return this.lock.run(PREFS_KEY, async () => {
       const given = Object.fromEntries(Object.entries(update).filter(([, value]) => value !== undefined));
       const prefs: WorkspacePrefs = { ...(await this.getPrefs()), ...given };
-      await this.db.saveDocument(PREFS_KEY, prefs);
+      await this.db.saveDocument(PREFS_KEY, { ...prefs, version: PREFS_VERSION });
       return prefs;
     });
   }

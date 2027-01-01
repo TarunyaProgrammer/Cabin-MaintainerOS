@@ -2,6 +2,7 @@ import { ipcMain, IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
+import { ActivityService } from '../activity-service';
 import { ContributorService } from '../contributor-service';
 import { InboxService } from '../inbox-service';
 import { IssueService } from '../issue-service';
@@ -24,6 +25,7 @@ export interface IpcContext extends WorkspaceServices {
   reviews: ReviewQueueService;
   writingStyle: WritingStyleService;
   repoRules: RepoRulesService;
+  activity: ActivityService;
   reposDir: string;
   /** Returns one shared client per token. Throws when no token is saved. */
   getGitHub(): Promise<GitHubService>;

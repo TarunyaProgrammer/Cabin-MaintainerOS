@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { ItemRefSchema, NoteSchema, SnoozeSchema } from '@cabin/shared';
+import { MAX_KEPT_NOTIFICATIONS } from '../notification-service';
 import { WorkspacePrefsUpdateSchema } from '../prefs-service';
 import { handle, IpcContext } from './context';
 
 const NOTE_KEY = /^(@[A-Za-z0-9][A-Za-z0-9_-]{0,99}(\[bot\])?|[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}#[1-9]\d{0,9})$/;
 const NoteInputSchema = NoteSchema.extend({ key: z.string().regex(NOTE_KEY, 'Invalid note key') });
-const ReadIdsSchema = z.union([z.literal('all'), z.array(z.string().min(1).max(400)).max(200)]);
+const ReadIdsSchema = z.union([z.literal('all'), z.array(z.string().min(1).max(400)).max(MAX_KEPT_NOTIFICATIONS)]);
 
 export function registerWorkspaceHandlers(ctx: IpcContext): void {
   handle(ctx, 'workspace:get', z.tuple([]), () => ctx.workspace.get());

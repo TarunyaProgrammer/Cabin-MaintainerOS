@@ -13,6 +13,7 @@ export function registerSettingsHandlers(ctx: IpcContext): void {
       ctx.sync.resetThrottle();
       ctx.inbox.resetThrottle();
       ctx.workspace.resetThrottle();
+      ctx.activity.resetThrottle();
     }
   });
 

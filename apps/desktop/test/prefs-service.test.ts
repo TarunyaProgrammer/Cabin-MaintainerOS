@@ -24,11 +24,21 @@ it('falls back to a default per field', async () => {
     repoOrder: [],
     hiddenRepos: [],
     savedViews: [],
-    desktopNotifications: ['new_pull_request', 'claim_requested'],
+    desktopNotifications: ['new_pull_request', 'claim_requested', 'needs_reply'],
     quietHours: null,
   });
   documents.set('workspace-prefs', 'nonsense');
   expect((await prefs.getPrefs()).starredRepos).toEqual([]);
+});
+
+it('turns on needs_reply for older preferences once, unless all popups were off', async () => {
+  const triggers = async () => (await prefs.getPrefs()).desktopNotifications;
+  documents.set('workspace-prefs', { desktopNotifications: [] });
+  expect(await triggers()).toEqual([]);
+  documents.set('workspace-prefs', { desktopNotifications: ['ready_to_merge'] });
+  expect(await triggers()).toEqual(['ready_to_merge', 'needs_reply']);
+  await prefs.savePrefs({ desktopNotifications: ['ready_to_merge'] });
+  expect(await triggers()).toEqual(['ready_to_merge']);
 });
 
 it('changes only the given fields, also when saves overlap', async () => {

@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
 import { stopAllRuns } from '@cabin/providers';
+import { ActivityService } from './activity-service';
 import { InboxService } from './inbox-service';
 import { ContributorService } from './contributor-service';
 import { IssueService } from './issue-service';
@@ -24,6 +25,7 @@ import { WritingStyleService } from './writing-style-service';
 
 const INITIAL_SYNC_DELAY_MS = 3000;
 const SYNC_INTERVAL_MS = 10 * 60 * 1000;
+const USE_INTERVAL_MS = 60 * 1000;
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -158,10 +160,21 @@ async function createContext(): Promise<IpcContext> {
     db,
     getClient: async () => (await findGitHub())?.client ?? null,
     getInbox: () => inbox.get(),
+    getRules: () => repoRules.get(),
     send,
     showWindow: showMainWindow,
   });
   await workspaceServices.notifications.start();
+  workspaceServices.notifications.collectCatchUp();
+
+  const activity = new ActivityService({
+    db,
+    getClient: async () => (await findGitHub())?.client ?? null,
+    getRules: () => repoRules.get(),
+    notifications: workspaceServices.notifications,
+    onUpdated: (status) => send('activity:updated', status),
+  });
+  await activity.start();
 
   const writingStyle = new WritingStyleService(db, async () => (await findGitHub())?.client ?? null);
 
@@ -185,6 +198,7 @@ async function createContext(): Promise<IpcContext> {
     automation,
     reviews,
     repoRules,
+    activity,
     writingStyle,
     ...workspaceServices,
     reposDir,
@@ -201,13 +215,21 @@ async function start() {
   await ctx.reviews.start();
   app.on('will-quit', () => ctx.reviews.stop());
   registerIpcHandlers(ctx);
+  const touch = () => void ctx.activity.touch();
+  app.on('browser-window-focus', touch);
+  app.on('browser-window-blur', touch);
+  setInterval(() => BrowserWindow.getFocusedWindow() && touch(), USE_INTERVAL_MS);
   showMainWindow();
 
   // Trigger initial sync in background shortly after startup
   const syncAll = () => {
     void ctx.sync.syncInBackground();
     void ctx.inbox.refreshInBackground();
-    void ctx.contributors.refreshInBackground(); // Shares the inbox refresh above
+    const contributors = ctx.contributors.refreshInBackground(); // Shares the inbox refresh above
+    // After the contributors, whose issue requests replace the comments they were made in
+    void contributors
+      .then(() => ctx.activity.refresh())
+      .then(({ checkedAt, error }) => ctx.notifications.finishCatchUp(checkedAt !== null && !error));
     void ctx.issues.refreshInBackground(); // Shares its read of the issues with contributors
     void ctx.workspace.refreshInBackground();
   };

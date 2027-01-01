@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, Notification } from 'electron';
 import { CabinDatabase } from '@cabin/database';
 import { GitHubService } from '@cabin/github';
-import { InboxSnapshot, ItemRef } from '@cabin/shared';
+import { InboxSnapshot, ItemRef, RepoRules } from '@cabin/shared';
 import { buildMenuTemplate } from './menu';
 import { DesktopNotification, NotificationService } from './notification-service';
 import { PrefsService } from './prefs-service';
@@ -19,6 +19,7 @@ export interface WorkspaceSetup {
   db: CabinDatabase;
   getClient(): Promise<GitHubService['client'] | null>;
   getInbox(): Promise<InboxSnapshot>;
+  getRules(): Promise<RepoRules>;
   send(channel: string, payload: unknown): void;
   /** Brings the window to the front, and opens it first when it is closed. */
   showWindow(): BrowserWindow;
@@ -51,7 +52,7 @@ export function showPopup({ title, body, ref }: DesktopNotification, onClick: (r
 }
 
 export function createWorkspaceServices(setup: WorkspaceSetup): WorkspaceServices {
-  const { db, getClient, getInbox, send, showWindow } = setup;
+  const { db, getClient, getInbox, getRules, send, showWindow } = setup;
   const workspace = new WorkspaceService({
     db,
     getClient,
@@ -61,6 +62,7 @@ export function createWorkspaceServices(setup: WorkspaceSetup): WorkspaceService
   const notifications = new NotificationService({
     db,
     prefs,
+    getRules,
     show: (notification) =>
       showPopup(notification, (ref) => {
         const window = showWindow();
