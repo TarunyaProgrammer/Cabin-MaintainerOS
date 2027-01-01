@@ -4,6 +4,7 @@ import type { AppNotification, ItemRef } from '@cabin/shared';
 import { useContributorsStore } from './contributors-store';
 import { useInboxStore } from './inbox-store';
 import { useIssuesStore } from './issues-store';
+import { pageOf } from './lib/activity';
 import { itemKey, needsMaintainer } from './lib/inbox';
 import { openOnGitHub } from './lib/github';
 import { countByRepository, orderRepositories, repoId, isHidden } from './lib/repos';
@@ -89,7 +90,7 @@ export const useContributorData = (): void => {
 /** Shows a pull request in the inbox and an issue on its page; what is in neither list opens on GitHub. */
 export const useOpenItem = () => {
   const navigate = useNavigate();
-  return (ref: ItemRef, startAction = false) => {
+  return (ref: ItemRef, startAction = false, page = `/issues/${ref.number}`) => {
     const key = itemKey(ref);
     if (useInboxStore.getState().snapshot?.items.some((item) => itemKey(item) === key)) {
       useInboxStore.getState().requestItem({ key, startAction });
@@ -97,7 +98,7 @@ export const useOpenItem = () => {
     } else if (useIssuesStore.getState().snapshot?.items.some((item) => itemKey(item) === key)) {
       navigate(issuePath(ref));
     } else {
-      openOnGitHub(`${ref.owner}/${ref.repo}`, `/issues/${ref.number}`);
+      openOnGitHub(`${ref.owner}/${ref.repo}`, page);
     }
   };
 };
@@ -106,10 +107,11 @@ export const useOpenItem = () => {
 export const useOpenNotification = () => {
   const navigate = useNavigate();
   const openItem = useOpenItem();
-  return ({ id, read, kind, ref }: AppNotification) => {
+  return (notification: AppNotification) => {
+    const { id, read, kind, ref } = notification;
     if (!read) void useWorkspaceStore.getState().markRead([id]);
     if (kind === 'claim_requested') navigate(issuePath(ref));
-    else openItem(ref);
+    else openItem(ref, false, pageOf(notification) ?? undefined);
   };
 };
 

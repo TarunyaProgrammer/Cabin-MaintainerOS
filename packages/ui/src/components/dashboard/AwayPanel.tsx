@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import type { AppNotification } from '@cabin/shared';
 import { useOpenNotification } from '../../hooks';
-import { formatSince, groupActivity, type ActivityGroup } from '../../lib/activity';
+import { formatSince, groupActivity, pageOf, type ActivityGroup } from '../../lib/activity';
 import { openOnGitHub } from '../../lib/github';
 import { relativeAge } from '../../lib/inbox';
 import { repoId } from '../../lib/repos';
@@ -14,10 +14,10 @@ const textButton = 'ui-focus rounded text-zinc-700 underline underline-offset-4 
 
 const Line: React.FC<{ item: AppNotification; now: number; showRepository: boolean }> = ({ item, now, showRepository }) => {
   const open = useOpenNotification();
-  const { ref, title, excerpt, url, createdAt, foundAt } = item;
+  const { ref, title, excerpt, createdAt, foundAt } = item;
   // Only what the activity check found has the number in its title
-  const where = showRepository ? `${ref.repo} #${ref.number}, ` : foundAt ? '' : `#${ref.number}, `;
-  const page = url?.startsWith(`https://github.com/${repoId(ref)}/`) ? url.slice(`https://github.com/${repoId(ref)}`.length) : null;
+  const where = [showRepository && ref.repo, !foundAt && `#${ref.number}`].filter(Boolean).join(' ');
+  const page = pageOf(item);
   return (
     <li className="flex items-start gap-1">
       <button
@@ -25,12 +25,12 @@ const Line: React.FC<{ item: AppNotification; now: number; showRepository: boole
         onClick={() => open(item)}
         className="ui-focus min-w-0 flex-1 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-zinc-100"
       >
-        <span className="flex items-baseline gap-3">
-          <span className="min-w-0 flex-1 truncate text-zinc-900" title={title}>
+        <span className="flex flex-col sm:flex-row sm:items-baseline sm:gap-3">
+          <span className="line-clamp-2 min-w-0 flex-1 break-words text-zinc-900 sm:line-clamp-1" title={title}>
             <bdi>{title}</bdi>
           </span>
           <span className="shrink-0 text-xs text-zinc-600">
-            {where}
+            {where && `${where}, `}
             {relativeAge(createdAt, now)}
           </span>
         </span>
@@ -89,6 +89,11 @@ export const AwayPanel: React.FC<{ now: number }> = ({ now }) => {
   if (!activity) return null;
 
   const { checkedAt, checking, error, warnings } = activity;
+  const chooseLink = (
+    <Link to="/automation?tab=repositories" className={`${textButton} text-xs`}>
+      Choose repositories
+    </Link>
+  );
   const since = formatSince(activity.awaySince, now);
   const problem = error ? (
     <p role="alert" className="text-zinc-700">
@@ -111,7 +116,12 @@ export const AwayPanel: React.FC<{ now: number }> = ({ now }) => {
   if (groups.length === 0) {
     return (
       <div className="shrink-0 space-y-1 px-2 pb-3 text-zinc-600">
-        {!error && <p role="status">{checkedAt ? `Nothing new since ${since}.` : 'Checking what happened in your repositories…'}</p>}
+        {!error && (
+          <p role="status">
+            {checkedAt ? `Nothing new since ${since}. ` : 'Checking what happened in your repositories…'}
+            {checkedAt && chooseLink}
+          </p>
+        )}
         {problem}
       </div>
     );
@@ -129,9 +139,7 @@ export const AwayPanel: React.FC<{ now: number }> = ({ now }) => {
             {!checkedAt && !error && ', still checking…'}
           </p>
         </div>
-        <Link to="/automation?tab=repositories" className={`${textButton} text-xs`}>
-          Choose repositories
-        </Link>
+        {chooseLink}
         <button
           type="button"
           onClick={() => void markRead(groups.flatMap(({ items }) => items.map(({ id }) => id)))}

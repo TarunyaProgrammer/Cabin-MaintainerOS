@@ -16,6 +16,12 @@ export const KIND_TEXT: Record<NotificationKind, string> = {
   pull_request_closed: 'Pull request closed',
 };
 
+/** The page of the exact comment or event within its repository, such as "/issues/12#issuecomment-1". */
+export function pageOf({ ref, url }: AppNotification): string | null {
+  const repository = `https://github.com/${repoId(ref)}`;
+  return url?.startsWith(`${repository}/`) ? url.slice(repository.length) : null;
+}
+
 export interface ActivityGroup {
   /** "owner/repo", or null for what needs a reply, from any repository. */
   repository: string | null;

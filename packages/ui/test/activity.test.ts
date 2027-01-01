@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { AppNotification } from '@cabin/shared';
-import { formatSince, groupActivity } from '../src/lib/activity';
+import { formatSince, groupActivity, pageOf } from '../src/lib/activity';
 
 const SINCE = '2026-06-10T08:00:00Z';
 const note = (id: string, repo: string, hour: number, overrides: Partial<AppNotification> = {}): AppNotification => ({
@@ -35,6 +35,12 @@ it('leaves out what was read or already known, and keeps late finds and entries 
     ])
   ).toEqual([['me/app', ['older version', 'late find']]]);
   expect(ids([])).toEqual([]);
+});
+
+it('links only to pages of the same repository', () => {
+  expect(pageOf(note('a', 'app', 9, { url: 'https://github.com/me/app/issues/1#issuecomment-2' }))).toBe('/issues/1#issuecomment-2');
+  expect(pageOf(note('a', 'app', 9, { url: 'https://github.com/me/app-two/issues/1' }))).toBeNull();
+  expect(pageOf(note('a', 'app', 9))).toBeNull();
 });
 
 it('names the day only when it was not today', () => {
