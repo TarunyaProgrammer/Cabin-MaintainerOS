@@ -9,7 +9,7 @@
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
     "ipc": "src/ipc/{settings,reviews,review-jobs,ai,github,inbox,contributors,automation,workspace,util,issues}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
-    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/issue-service.ts, src/open-issues.ts (shared read), src/issue-draft.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/window.ts, src/validators.ts",
+    "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/issue-service.ts, src/open-issues.ts (shared read), src/issue-draft.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/writing-style-service.ts, src/window.ts, src/validators.ts",
     "reviewQueue": "src/review-queue/ (review-queue-service.ts runs the jobs, setup.ts connects it to Electron)",
     "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
   },
@@ -32,7 +32,7 @@
   "packages/github": {
     "type": "GitHub API Client",
     "file": "src/index.ts",
-    "modules": "src/common.ts (CI mapping, partial GraphQL errors, mapLimit), src/inbox.ts (reads), src/inbox-actions.ts (writes), src/workspace.ts (reads), src/issue-facts.ts (the one query for open issues), src/issues.ts (stages, detail, options), src/issue-actions.ts (writes), src/issue-templates.ts. Feature modules take GitHubService.client",
+    "modules": "src/common.ts (CI mapping, partial GraphQL errors, mapLimit), src/inbox.ts (reads), src/inbox-actions.ts (writes), src/workspace.ts (reads), src/issue-facts.ts (the one query for open issues), src/issues.ts (stages, detail, options), src/issue-actions.ts (writes), src/issue-templates.ts, src/pull-diff.ts (diff and its parser), src/review-context.ts (what a review reads), src/submit-review.ts, src/conversations.ts (threads, own comments). Feature modules take GitHubService.client",
     "library": "Octokit"
   },
   "packages/git": {
@@ -53,7 +53,7 @@
   "packages/providers": {
     "type": "AI review process spawner",
     "file": "src/index.ts",
-    "modules": "src/runner.ts (process handling), src/prompts.ts, src/output.ts (validation), src/registry.ts (detection), src/tools/*.ts (one adapter per CLI)",
+    "modules": "src/runner.ts (process handling), src/prompts.ts, src/output.ts (validation), src/registry.ts (detection), src/tools/*.ts (one adapter per CLI), src/review/ (prompt and checks of a review), src/writing/ (texts for people)",
     "api": "CliProvider, detectTools, locateTool, stopAllRuns"
   }
 }
@@ -106,16 +106,32 @@ Throttle: 5m unless forced or the token changed. A part GitHub fails to return k
 ### Background AI Reviews
 `ReviewQueueService` (`apps/desktop/src/review-queue/`, `ctx.reviews`) runs reviews in the main process. Types: `packages/shared/src/review-jobs.ts`. Table `review_jobs`.
 * `MAX_PARALLEL` = 2, first in first out by `position`; `first: true` goes to the front. A PR and tool that is waiting or running keeps its job. A ready result stays until its replacement is ready; failed and cancelled jobs are replaced at once.
+* States: `fetching` -> `reviewing` -> `writing` -> `ready`. See "Review and Writing" for the steps. When only the writing fails, the result uses plain templates and is still `ready`.
 * The diff comes from `fetchPullDiff()` (`packages/github/src/pull-diff.ts`). The head SHA is read before and after, so the diff belongs to `headSha`. Too large diffs are joined from file patches; missing ones set `incomplete`, which forces `needs_manual_review`.
 * Every change goes through `change()`: memory at once, then the database, then one `reviews:updated` per 200 ms.
-* At start, `fetching` and `reviewing` jobs go back to `waiting`. `stop()` on quit leaves them unfinished on purpose.
+* At start, `fetching`, `reviewing` and `writing` jobs go back to `waiting`. `stop()` on quit leaves them unfinished on purpose.
 * After 3 tool failures in a row the waiting jobs of that tool fail with the reason. GitHub errors do not count.
 * `outdated` is recomputed by `updateHeads()` from the inbox and from `review:load`. Heads read before a job started are ignored.
 * Finished jobs are kept for 30 days, at most 300.
 * One desktop notification per finished batch, not while a window is focused or in quiet hours. A click sends `reviews:open`.
 
+### Review and Writing
+The quality comes from these steps, not from a tool. They are the same for every tool.
+1. `fetchReviewContext()` reads the PR text, linked issues, changed files at the head commit, discussion, failed checks, contributing guide and file list. Every part except the diff is optional. `readFiles()` reads only blobs listed in the tree of that commit.
+2. `CliProvider.review()` asks for findings. When the answer names `needFiles` that exist, one second round follows with their content. Never more than two rounds. `buildReviewPrompt()` fills 200 KB in order of importance and says what was left out.
+3. `src/review/check.ts` trusts no claim about a place: a finding needs a quote that exists in a changed file near a change; its line is corrected to the quote. `blocking` => `high`, other => `medium`, `sure: false` => `low`. Unsure missing points and guesses in the summary are dropped. The recommendation follows from the findings, never from the tool alone. Text that tries to steer the review stays a `high` finding.
+4. `CliProvider.writeComments()` writes `comments` and `Finding.comment` from the checked findings in the style of the user. It never fails a review.
+5. `checkWriting()` names every problem of a text; the phrases are in `src/writing/language.ts` only. Order: `finishText()` (safe repairs), check, one rewrite, template when a `serious` problem is left.
+* Suggestion blocks are written by code, and only when the replacement covers one whole added line.
+* `defuseMentions()` leaves only the author (or the person who asked) as a real mention. Never show AI text that did not pass it.
+* `comments.request_changes` is empty when there is nothing to change.
+* `writeText()` (`ai:write`) turns a note into a reply. Links and promises that the note lacks are refused.
+* `WritingStyleService` owns the document `writing-style`. It learns once before the first review from public comments of the user, without texts that Cabin wrote. A saved style is never replaced automatically.
+* `submitReview()` with line comments reads the head again, refuses when it moved, moves lines outside of the diff into the body, and is never repeated.
+* `npm run eval:review [-- tool] [-- fixture]` scores the real tools on `scripts/eval/fixtures.mjs`. Run it after every change of a prompt.
+
 ### AI CLI Runner
-`packages/providers`: `CliProvider(toolId).review()/.chat()/.structured()` (any task with one zod-validated JSON answer), `detectTools(paths)`, `locateTool(id, path?)`, `stopAllRuns()`.
+`packages/providers`: `CliProvider(toolId).review()/.writeComments()/.writeText()/.chat()/.structured()` (any task with one zod-validated JSON answer), `detectTools(paths)`, `locateTool(id, path?)`, `stopAllRuns()`.
 * Tools: `antigravity` (`agy`), `codex`, `claude`. Each has an adapter in `src/tools/` (`CliTool`): arguments, how the prompt is passed, how the answer is read, extra variables. `src/registry.ts` lists them. To add a tool, extend `AiToolIdSchema`, `AI_TOOL_LABELS`, the registry and the UI texts in `lib/ai.ts`.
 * Shared guarantees in `src/runner.ts`, never per adapter: no shell, empty temporary working directory, environment allowlist, timeout, output cap, process-group kill. No GitHub token and no API keys are passed; tools use their own login.
 * The diff and PR text are written by contributors. `src/prompts.ts` marks them as untrusted data and caps them at 200 KB. `src/output.ts` validates every review with zod.
@@ -142,6 +158,7 @@ Throttle: 5m unless forced or the token changed. A part GitHub fails to return k
 * Only `approve(id)` writes to GitHub. `executeProposal` re-reads the item first and refuses when it changed. Never add a path that sends without a decision, or an auto-approve option.
 * A proposal is saved as `sending` before the call. One found in that state after a restart becomes `failed`.
 * Proposal ids hash rule, target, effect and activity, so decided situations are not raised again. Pruned ids are kept.
+* `getReplies()` swaps unedited default replies of older versions for the current ones. When a default changes, add its old text to `OLD_DEFAULT_BODIES`.
 * Documents: `automation-rules`, `automation-replies`, `automation-proposals`.
 * `packages/ui/src/lib/automation.ts` mirrors the template and trigger tables of `apps/desktop/src/automation`; a test compares them.
 
@@ -160,7 +177,7 @@ Throttle: 5m unless forced or the token changed. A part GitHub fails to return k
 * `deleteRepository(id)` -> `db:delete-repository` -> `Promise<void>`
 * `getReviewSessions()` -> `db:get-review-sessions` -> `Promise<ReviewSession[]>`
 * `fetchPendingReviews(force)` -> `github:fetch-pending` -> `Promise<PullRequest[]>` (returns cached instantly, syncs in background)
-* `loadReview(owner, repo, prNumber)` -> `review:load` -> `Promise<LoadedReview>` (`pullRequest`, `headSha`, `discussionSummary`, `repositoryContext`, `workerLogs`)
+* `loadReview(owner, repo, prNumber)` -> `review:load` -> `Promise<LoadedReview>` (`pullRequest`, `headSha`, `discussionSummary`, `repositoryContext`, `workerLogs`, `prCommitCount`, `unsignedCommitCount?`)
 * `prepareLocalCopy(owner, repo, prNumber)` -> `review:prepare-local` -> `Promise<{ localPath }>` / `getLocalPath(owner, repo)` -> `review:local-path` -> `Promise<string | null>`
 * `getReviewJobs()` -> `reviews:list` -> `Promise<ReviewJob[]>` (queue order)
 * `queueReviews(requests, { tool?, first? }?)` -> `reviews:queue` -> `Promise<ReviewJob[]>` (one per request, at most `MAX_JOBS_PER_BATCH`; rejects without token, tool or with AI off)
@@ -168,7 +185,9 @@ Throttle: 5m unless forced or the token changed. A part GitHub fails to return k
 * `onReviewJobsUpdated(callback)` -> Listens to `reviews:updated` (all jobs). `onOpenReviews(callback)` -> Listens to `reviews:open`, buffered like `onNavigate`.
 * `detectAiTools()` -> `ai:detect` -> `Promise<AiToolStatus[]>`
 * `askAssistant(owner, repo, prNumber, question, context, tool?)` -> `review:chat` -> `Promise<string>`
-* `submitDecision(owner, repo, prNumber, action, comment, reviewResult | null)` -> `github:submit-review` -> `Promise<void>`
+* `submitDecision(owner, repo, prNumber, action, comment, reviewResult | null, inline?: { comments, headSha })` -> `github:submit-review` -> `Promise<void>` (at most `MAX_INLINE_COMMENTS`)
+* `writeText({ ref, kind, note, current?, tool? })` -> `ai:write` -> `Promise<{ text }>` (posts nothing)
+* `getWritingStyle()` / `saveWritingStyle(style)` / `learnWritingStyle()` -> `writing-style:get` / `save` / `learn` -> `Promise<WritingStyle>` (`learn` returns a proposal and does not save)
 * `resolveReviewLocally(owner, repo, prNumber, comment)` -> `review:resolve-locally` -> `Promise<void>`
 * `fetchPRDetails(owner, repo, prNumber)` / `getRepoLabels(owner, repo)` / `getRepoAssignees(owner, repo)` -> `github:*`
 * `openExternal(url)` / `openLocalFolder(owner, repo)` / `playBeep()` -> `util:*`
@@ -230,6 +249,7 @@ npm start                  # update main, install, build what changed, open the 
 npm start -- --dev         # the same with live reload of packages/ui on port 5173
 npm run build:all
 npm test
+npm run eval:review        # live check of every AI tool against small fixtures
 ```
 
 `npm start` sets `CABIN_UI=built`, so `src/window.ts` loads `packages/ui/dist` instead of the Vite server. A new package must be added to `BUILD_ORDER` in `scripts/start.mjs` and to `build:all`.
