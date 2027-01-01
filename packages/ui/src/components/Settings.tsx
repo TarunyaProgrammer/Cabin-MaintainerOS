@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Eye, EyeOff, ShieldCheck, AlertCircle } from 'lucide-react';
 import { useCabinStore } from '../store';
 import { errorMessage } from '../lib/errors';
@@ -176,6 +177,11 @@ export const Settings: React.FC = () => {
           <p id="github-token-help" className="text-xs text-zinc-600">
             Use a classic token with the <code>repo</code> scope. Add <code>workflow</code> only to merge changes to
             workflow files.
+          </p>
+          <p className="text-xs text-zinc-600">
+            <Link to="/automation?tab=repositories" className="ui-focus underline">
+              Choose what Cabin does on its own in each repository
+            </Link>
           </p>
         </div>
 

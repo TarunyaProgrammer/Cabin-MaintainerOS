@@ -1,15 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAutomationStore } from '../../automation-store';
 import { useCabinStore } from '../../store';
 import { isWaitingForDecision } from '../../lib/automation';
 import { Approvals } from './Approvals';
 import { ErrorText, smallSecondary } from './parts';
 import { Replies } from './Replies';
+import { RepositoriesTab } from './RepositoriesTab';
 import { Rules } from './Rules';
 import { WeeklyReportTab } from './WeeklyReportTab';
 
 const TABS = [
   { id: 'approvals', name: 'Approvals' },
+  { id: 'repositories', name: 'Repositories' },
   { id: 'rules', name: 'Rules' },
   { id: 'replies', name: 'Saved replies' },
   { id: 'report', name: 'Weekly report' },
@@ -17,9 +20,10 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id'];
 
 export const AutomationPage: React.FC = () => {
+  const [params] = useSearchParams();
   const { loadStatus, loadError, load, check } = useAutomationStore();
   const count = useAutomationStore((state) => state.proposals.filter(isWaitingForDecision).length);
-  const [tab, setTab] = useState<TabId>('approvals');
+  const [tab, setTab] = useState<TabId>(TABS.find(({ id }) => id === params.get('tab'))?.id ?? 'approvals');
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const tabList = useRef<HTMLDivElement>(null);
 
@@ -52,7 +56,7 @@ export const AutomationPage: React.FC = () => {
         role="tablist"
         aria-label="Automation"
         onKeyDown={onTabKey}
-        className="ui-segmented w-fit"
+        className="ui-segmented w-fit max-w-full overflow-x-auto"
       >
         {TABS.map(({ id, name }) => (
           <button
@@ -89,6 +93,8 @@ export const AutomationPage: React.FC = () => {
           </div>
         ) : tab === 'approvals' ? (
           <Approvals onOpenRules={() => setTab('rules')} />
+        ) : tab === 'repositories' ? (
+          <RepositoriesTab />
         ) : tab === 'rules' ? (
           <Rules />
         ) : tab === 'replies' ? (

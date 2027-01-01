@@ -8,10 +8,11 @@
     "preload": "src/preload.ts",
     "type": "Electron Main Process",
     "privilege": "Full Node.js API (fs, child_process, sqlite3, git CLI)",
-    "ipc": "src/ipc/{settings,reviews,review-jobs,ai,github,inbox,contributors,automation,workspace,util,issues}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
+    "ipc": "src/ipc/{settings,reviews,review-jobs,ai,github,inbox,contributors,automation,workspace,util,issues,repo-rules,auto-assign}.ts, listed in src/ipc/index.ts, registered with handle() from src/ipc/context.ts",
     "services": "src/settings-service.ts (token encryption), src/sync-service.ts, src/inbox-service.ts, src/contributor-service.ts, src/issue-service.ts, src/open-issues.ts (shared read), src/issue-draft.ts, src/workspace-service.ts, src/prefs-service.ts, src/notification-service.ts, src/workspace-setup.ts, src/menu.ts, src/window-state.ts, src/review-history.ts, src/writing-style-service.ts, src/window.ts, src/validators.ts",
     "reviewQueue": "src/review-queue/ (review-queue-service.ts runs the jobs, setup.ts connects it to Electron)",
-    "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)"
+    "automation": "src/automation/ (engine.ts is pure, executor.ts is the only writer, automation-service.ts keeps the state)",
+    "autoAssign": "src/auto-assign/ (decide.ts is pure, auto-assign-service.ts runs it and keeps the log)"
   },
   "packages/ui": {
     "type": "React Frontend",
@@ -155,12 +156,22 @@ The quality comes from these steps, not from a tool. They are the same for every
 
 ### Automation
 * `AutomationService.evaluate()` turns enabled rules and the last `inbox` / `contributors` snapshots into proposals. It never contacts GitHub.
-* Only `approve(id)` writes to GitHub. `executeProposal` re-reads the item first and refuses when it changed. Never add a path that sends without a decision, or an auto-approve option.
+* In `AutomationService`, only `approve(id)` writes to GitHub. The one exception in Cabin to "nothing without a decision" is `AutoAssignService` below: it only assigns people, and only in repositories listed in `RepoRules.autoAssign`. `executeProposal` re-reads the item first and refuses when it changed. Never add another path that sends without a decision, or an auto-approve option.
 * A proposal is saved as `sending` before the call. One found in that state after a restart becomes `failed`.
 * Proposal ids hash rule, target, effect and activity, so decided situations are not raised again. Pruned ids are kept.
 * `getReplies()` swaps unedited default replies of older versions for the current ones. When a default changes, add its old text to `OLD_DEFAULT_BODIES`.
 * Documents: `automation-rules`, `automation-replies`, `automation-proposals`.
 * `packages/ui/src/lib/automation.ts` mirrors the template and trigger tables of `apps/desktop/src/automation`; a test compares them.
+
+### Automatic Assignment
+`AutoAssignService` (`ctx.autoAssign`) runs after each contributor or issue refresh and when a repository is switched on. Types: `packages/shared/src/repo-rules.ts`.
+* `decideAutoAssign` is pure. Free issues only: the first person who asked, else the one author of an open closing PR. Anything doubtful becomes `needs_you`. Repositories with `complete: false` are skipped.
+* Writes go through `ContributorService.assignAutomatically` with the shared `assignLock`: it re-reads the issue, checks that GitHub accepts the person and the live limit, and sends once. `RepoRules` are read again right before the write.
+* At most 10 assignments per run, one run at a time. After a run that assigned somebody the next 5 minutes only update the log, because its own refresh starts a new run.
+* An entry is saved as `failed` before the write, so a restart never repeats it. `failed` is never retried; it becomes `assigned` when GitHub shows the person.
+* `undo(id)` unassigns and adds the person to `auto-assign-blocked` for that issue, for good.
+* It never comments. The rule action `assign_requester` raises no proposals in these repositories.
+* Documents: `repo-rules`, `auto-assign-log` (newest first, at most 200), `auto-assign-blocked`.
 
 ## SECURITY RULES
 * The GitHub token is encrypted with Electron `safeStorage`; only ciphertext is stored (`settings.githubTokenEncrypted`). A plaintext `githubToken` row from an older version is migrated at startup. The renderer only sees `hasGithubToken`.
@@ -203,6 +214,8 @@ The quality comes from these steps, not from a tool. They are the same for every
 * `approveProposal(id, editedBody?)` / `dismissProposal(id)` -> `automation:approve` / `automation:dismiss` -> `Promise<AutomationProposal>` (`status: 'failed'` carries `error`)
 * `createWeeklyReport({ from, to, repositories })` -> `automation:report` -> `Promise<WeeklyReport>` (dates are `YYYY-MM-DD`, inclusive, local time)
 * `onAutomationUpdated(callback)` -> Listens to `automation:updated`.
+* `getAutoAssignments()` -> `auto-assign:list` -> `Promise<AutoAssignment[]>` / `undoAutoAssignment(id)` -> `auto-assign:undo` -> `Promise<ActionResult>`
+* `previewAutoAssign(repos)` -> `auto-assign:preview` -> `Promise<AutoAssignPreview>` (reads only). `onAutoAssignmentsUpdated(callback)` -> Listens to `auto-assign:updated`.
 * `onReviewProgress(callback)` -> Listens to `review:progress-update` (`ReviewProgressEvent`, carries the PR).
 * `onReviewLog(callback)` -> Listens to `review:log-update` (`AiLogEvent` plus `jobId`). Filter by `jobId`.
 * `getWorkspace()` / `refreshWorkspace(force?)` -> `workspace:get` / `workspace:refresh` -> `Promise<WorkspaceOverview>`
