@@ -64,10 +64,21 @@ describe('decisions', () => {
   it('stores the real AI result, or null, with a submitted review', async () => {
     await invoke('github:submit-review', 'o', 'r', 1, 'REQUEST_CHANGES', 'fix it', aiResult);
     await invoke('github:submit-review', 'o', 'r', 2, 'APPROVE', '', null);
-    expect(submitReview).toHaveBeenCalledWith('o', 'r', 1, 'REQUEST_CHANGES', 'fix it');
+    expect(submitReview).toHaveBeenCalledWith('o', 'r', 1, 'REQUEST_CHANGES', 'fix it', undefined);
     const [first, second] = db.saveReviewSession.mock.calls.map(([session]) => session);
     expect(first).toMatchObject({ decision: 'request_changes', reviewResult: aiResult });
     expect(second).toMatchObject({ decision: 'approve', reviewResult: null });
+  });
+
+  it('passes line comments on with the reviewed commit, and validates them', async () => {
+    const inline = { comments: [{ path: 'a.ts', line: 3, body: 'x' }], headSha: 'a'.repeat(40) };
+    await invoke('github:submit-review', 'o', 'r', 1, 'COMMENT', 'text', null, inline);
+    expect(submitReview).toHaveBeenCalledWith('o', 'r', 1, 'COMMENT', 'text', inline);
+    const many = { ...inline, comments: Array(31).fill(inline.comments[0]) };
+    for (const bad of [{ ...inline, headSha: 'main' }, { ...inline, comments: [{ path: 'a.ts', line: 0, body: 'x' }] }, many]) {
+      await expect(invoke('github:submit-review', 'o', 'r', 1, 'COMMENT', '', null, bad)).rejects.toThrow('Invalid arguments');
+    }
+    expect(submitReview).toHaveBeenCalledOnce();
   });
 
   it('records nothing when GitHub rejects the review', async () => {

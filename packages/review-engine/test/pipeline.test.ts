@@ -41,6 +41,8 @@ describe('loadReview', () => {
     const review = await load(fakeGitHub());
     expect(review).toMatchObject({
       headSha: HEAD,
+      prCommitCount: 1,
+      unsignedCommitCount: 0,
       pullRequest: {
         id: 'acme/app/5', branchName: 'patch-1', targetBranch: 'main',
         ciStatus: 'passed', mergeConflictStatus: 'passed', dcoStatus: 'passed',
@@ -57,6 +59,7 @@ describe('loadReview', () => {
       fakeGitHub(HEAD, { fetchPRCommits: fail, fetchPRChecks: fail, fetchPRComments: fail, client: { request: fail } })
     );
     expect(review.pullRequest).toMatchObject({ ciStatus: 'unknown', dcoStatus: 'unknown', mergeConflictStatus: 'passed' });
+    expect(review.unsignedCommitCount).toBeUndefined();
     expect(review.discussionSummary.summary).toBe('Could not summarize discussions.');
     const failed = review.workerLogs.filter((log) => log.status === 'failed' && log.error?.includes('boom'));
     expect(failed.map((log) => log.workerName)).toEqual([

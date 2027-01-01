@@ -365,6 +365,16 @@ describe('AutomationService', () => {
     expect(JSON.parse(documents.get('automation-proposals')!).decidedIds).toHaveLength(1);
   });
 
+  it('replaces saved defaults of older versions that were never edited', async () => {
+    const old =
+      'Hi {{author}}, thank you for your work! This pull request now has conflicts with the target branch.\n\n' +
+      'Please update your branch and resolve the conflicts. Then we can continue with the review.';
+    const [reminder, , rebase] = DEFAULT_REPLIES;
+    await service.saveReplies([{ ...reminder, body: 'my own' }, { ...rebase, body: old }, { ...rebase, id: 'copy', body: old }, ...replies]);
+    const bodies = (await service.get()).replies.map(({ body }) => body);
+    expect(bodies.slice(0, 3)).toEqual(['my own', rebase.body, old]);
+  });
+
   it('protects replies that a rule uses', async () => {
     await expect(service.saveReplies(DEFAULT_REPLIES)).rejects.toThrow('uses this saved reply');
   });

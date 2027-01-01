@@ -10,8 +10,10 @@ const MIN_CHARS = 12;
 const MAX_CHARS = 400;
 const MAX_EXAMPLES = 12;
 const MAX_LIST_ITEMS = 2;
-/** Share of common words from which two comments count as the same. */
-const SAME_FROM = 0.6;
+/** Longer comments are often careful write-ups, so short ones are preferred. */
+const SHORT_CHARS = 200;
+/** Share of the shorter comment's words that the other one has, from which both count as the same. */
+const SAME_FROM = 0.75;
 
 type StyleDatabase = Pick<CabinDatabase, 'getDocument' | 'saveDocument' | 'getReviewSessions' | 'getReviewJobs'>;
 
@@ -34,7 +36,7 @@ const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]
 function isAlike(a: string, b: string): boolean {
   const [first, second] = [wordsOf(a), wordsOf(b)];
   const common = [...first].filter((word) => second.has(word)).length;
-  return common / Math.max(1, first.size + second.size - common) >= SAME_FROM;
+  return common / Math.max(1, Math.min(first.size, second.size)) >= SAME_FROM;
 }
 
 /** Removes names, links and secrets, so that an example shows only the way of writing. */
@@ -42,6 +44,7 @@ export function toExample(comment: string): string {
   return redactSecrets(comment)
     .replace(LINK, (_match, label: string | undefined) => label ?? '')
     .replace(LOGIN, '@name')
+    .replace(/\*\*/g, '')
     .replace(/\r/g, '')
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
@@ -52,8 +55,9 @@ function showsVoice(example: string): boolean {
   if (example.length < MIN_CHARS || example.length > MAX_CHARS) return false;
   if (/^\s{0,3}#{1,6}\s|^\s*```|^\s*>/m.test(example) || (example.match(LIST_ITEM)?.length ?? 0) > MAX_LIST_ITEMS) return false;
   if (REFERENCE_ONLY.test(example) || countWords(example.replace(/@name/g, '')) < 2) return false;
-  // Two or more typical phrases mean that a tool wrote it, also outside of Cabin
-  return checkWriting(example, { maxWords: MAX_CHARS }).filter(({ rule }) => rule === 'phrase' || rule === 'severity').length < 2;
+  // Typical phrases mean that a tool wrote it, also outside of Cabin. In a short remark one can be the user's own
+  const phrases = checkWriting(example, { maxWords: MAX_CHARS }).filter(({ rule }) => rule === 'phrase' || rule === 'severity');
+  return phrases.length < (example.length > SHORT_CHARS ? 1 : 2);
 }
 
 /** Picks up to 12 different kinds of comments, newest first within each kind. */
@@ -67,6 +71,7 @@ export function pickExamples(comments: string[], generated: string[]): string[] 
     if ([...kept, ...written].some((other) => isAlike(other, example) || (other.length > 40 && example.startsWith(other)))) continue;
     kept.push(example);
   }
+  kept.sort((a, b) => Number(a.length > SHORT_CHARS) - Number(b.length > SHORT_CHARS));
   const groups = new Map<string, string[]>();
   for (const example of kept) groups.set(kindOf(example), [...(groups.get(kindOf(example)) ?? []), example]);
   const picked: string[] = [];

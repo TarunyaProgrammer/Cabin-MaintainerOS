@@ -4,7 +4,8 @@ import type { AiToolId, ReviewJob, ReviewResult } from '@cabin/shared';
 import { MAX_FINISHED_JOBS, ReviewQueueService } from '../src/review-queue/review-queue-service';
 
 const DAY = 24 * 60 * 60 * 1000;
-const RESULT = { summary: 's', overallRisk: 'low', confidence: 50 } as unknown as ReviewResult;
+const RESULT = { summary: 's', missing: [] } as unknown as ReviewResult;
+const STYLE = { instructions: 'short', examples: [] };
 const request = (number: number) => ({ ref: { owner: 'acme', repo: 'app', number }, title: `PR ${number}`, author: 'ann' });
 
 let stored: Map<string, StoredReviewJob>;
@@ -13,7 +14,8 @@ let toolError: string | null;
 /** Reviews that are running, by PR number. */
 let running: Map<number, { finish(): void; fail(message: string): void; signal: AbortSignal }>;
 let started: number[];
-let fetchDiff: ReturnType<typeof vi.fn>;
+let fetchContext: ReturnType<typeof vi.fn>;
+const writeComments = vi.fn();
 const onUpdated = vi.fn();
 const onBatchFinished = vi.fn();
 let queue: ReviewQueueService;
@@ -35,18 +37,22 @@ function createQueue() {
     onUpdated,
     onLog: () => {},
     onBatchFinished,
-    fetchDiff: fetchDiff as any,
-    review: (_tool, { prNumber, signal }) =>
+    fetchContext: fetchContext as any,
+    getStyle: async () => STYLE,
+    createProvider: () => ({
+      writeComments,
+      review: ({ prNumber, signal }) =>
       new Promise((resolve, reject) => {
         started.push(prNumber);
         const end = (finish: () => void) => () => { running.delete(prNumber); finish(); };
         running.set(prNumber, {
           signal: signal!,
-          finish: end(() => resolve(RESULT)),
+          finish: end(() => resolve({ result: RESULT } as any)),
           fail: (message) => end(() => reject(new Error(message)))(),
         });
         signal!.addEventListener('abort', end(() => reject(new Error('was cancelled'))));
       }),
+    }),
   });
 }
 
@@ -72,11 +78,12 @@ async function enqueue(numbers: number[], options?: { tool?: AiToolId; first?: b
 beforeEach(async () => {
   vi.clearAllMocks();
   stored = new Map();
+  writeComments.mockImplementation(async ({ review }) => review.result);
   token = true;
   toolError = null;
   running = new Map();
   started = [];
-  fetchDiff = vi.fn(async (_client, ref) => ({ diff: '+x', headSha: `head-${ref.number}`, incomplete: false }));
+  fetchContext = vi.fn(async (_client, ref) => ({ diff: '+x', headSha: `head-${ref.number}`, incomplete: false }));
   queue = createQueue();
   await queue.start();
 });
@@ -162,7 +169,7 @@ it('cancels waiting and running jobs and goes on with the rest', async () => {
 
 it('cancels while the changes are fetched and ignores the late answer', async () => {
   let answer!: (diff: object) => void;
-  fetchDiff.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  fetchContext.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
   await enqueue([1]);
   await queue.cancel([jobOf(1).id]);
   answer({ diff: '+x', headSha: 'late', incomplete: false });
@@ -184,7 +191,7 @@ it('retries only failed and cancelled jobs', async () => {
 });
 
 it('does not let one failure stop the others', async () => {
-  fetchDiff.mockRejectedValueOnce(new Error('Not Found ghp_secret123'));
+  fetchContext.mockRejectedValueOnce(new Error('Not Found ghp_secret123'));
   await enqueue([1, 2, 3]);
   await finish(2, 3);
   expect(states()).toEqual({ 1: 'failed', 2: 'ready', 3: 'ready' });
@@ -209,9 +216,9 @@ it('stops asking a tool that failed three times in a row', async () => {
 });
 
 it('does not blame the tool when GitHub fails', async () => {
-  fetchDiff.mockRejectedValue(new Error('502'));
+  fetchContext.mockRejectedValue(new Error('502'));
   await enqueue([1, 2, 3, 4, 5]);
-  expect(fetchDiff).toHaveBeenCalledTimes(5);
+  expect(fetchContext).toHaveBeenCalledTimes(5);
 });
 
 it('marks results as outdated from newer information only', async () => {
@@ -264,4 +271,28 @@ it('joins updates that arrive together', async () => {
   expect(onUpdated).toHaveBeenCalledOnce();
   expect(onUpdated.mock.calls[0][0]).toHaveLength(3);
   expect(onUpdated.mock.calls[0][0][0]).not.toHaveProperty('position');
+});
+
+it('writes the comments in the style of the user after the review', async () => {
+  let answer!: (result: ReviewResult) => void;
+  writeComments.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await enqueue([1, 2, 3]);
+  await finish(1);
+  expect(states()).toEqual({ 1: 'writing', 2: 'reviewing', 3: 'waiting' });
+  expect(writeComments.mock.calls[0][0]).toMatchObject({ prNumber: 1, style: STYLE, review: { result: RESULT } });
+  answer({ ...RESULT, summary: 'written' });
+  await settle();
+  expect(jobOf(1)).toMatchObject({ state: 'ready', result: { summary: 'written' } });
+});
+
+it('repeats a job that was interrupted while writing', async () => {
+  writeComments.mockReturnValueOnce(new Promise(() => {}));
+  await enqueue([1]);
+  await finish(1);
+  queue.stop();
+  expect([...stored.values()].map((job) => job.state)).toEqual(['writing']);
+  queue = createQueue();
+  await queue.start();
+  await settle();
+  expect(started).toEqual([1, 1]);
 });

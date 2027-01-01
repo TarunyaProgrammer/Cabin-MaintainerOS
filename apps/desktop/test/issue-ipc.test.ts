@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
   created: vi.fn(),
 }));
 vi.mock('electron', () => ({ ipcMain: { handle: (channel: string, fn: any) => mocks.handlers.set(channel, fn) } }));
-vi.mock('@cabin/providers', () => ({
+vi.mock('@cabin/providers', async (original) => ({
+  ...(await original<object>()),
   locateTool: async (id: string) => `/bin/${id}`,
   CliProvider: class {
     constructor(tool: string) {
